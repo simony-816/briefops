@@ -20,7 +20,7 @@ At the start of a fresh thread, the first check is the BriefOps environment gate
 command -v briefops
 ```
 
-If `briefops` is not on `PATH`, stop and report `Status: setup-required`. Do not continue by silently skipping BriefOps. Verify the local CLI and plugin both report 3.0.0.
+If `briefops` is not on `PATH`, stop and report `Status: setup-required`. Do not continue by silently skipping BriefOps. Verify the local CLI and plugin both report 3.1.0.
 
 In a new directory, `briefops bootstrap --quick` selects worker `default` on project `local` with skill `general`. It preserves existing AGENTS.md guidance by default. For a custom profile, `briefops bootstrap` initializes `.briefops/`, installs `AGENTS.md` first-context guidance, writes local Codex prompt/plugin assets, keeps `.briefops/` ignored by default, and runs bounded privacy/stability checks.
 
