@@ -24,6 +24,7 @@ describe("selected setup instructions", { timeout: 30_000 }, () => {
       const content = await fs.readFile(target, "utf8");
       expect(preview).toContain(content.trim());
       expect(content).toContain(`briefops prime --format ${format} --mode plan --export-policy shared-only`);
+      expect(content).toContain("briefops finish --export-policy shared-only --mode plan");
       expect(content).not.toContain("stop and report");
       if (tool === "cursor") expect(content).toContain("alwaysApply: false");
       if (tool === "antigravity") expect((await cli(cwd, "export", "antigravity-rules", "--stdout")).stdout).toBe(content);
@@ -66,3 +67,12 @@ describe("selected setup instructions", { timeout: 30_000 }, () => {
     expect(await fs.readdir(cwd)).toEqual([]);
   }));
 });
+
+it("detects legacy Cursor guidance added between planning and applying", () => withTempDir(async cwd => {
+  const { planSetup, applySetup } = await import("../src/core/setup.js");
+  const plan = await planSetup({ cwd, tool: "cursor" });
+  await fs.mkdir(path.join(cwd, ".cursor/rules"), { recursive: true });
+  await fs.writeFile(path.join(cwd, ".cursor/rules/briefops-prime.mdc"), "Change after preview");
+  await expect(applySetup(plan)).rejects.toThrow();
+  expect(await fs.readdir(cwd)).toEqual([".cursor"]);
+}));

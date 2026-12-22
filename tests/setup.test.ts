@@ -62,3 +62,24 @@ describe("local setup", { timeout: 30_000 }, () => {
       expect(await fs.readFile(path.join(cwd, ".gitignore"), "utf8")).toBe("local/");
     }));
 });
+
+describe("setup preflight", () => {
+  it("rejects a damaged starter before editing ignore rules", () => withTempDir(async cwd => {
+    await cli(cwd, "setup");
+    const ignore = path.join(cwd, ".gitignore");
+    await fs.writeFile(ignore, "keep\n");
+    await fs.rename(workspacePaths(cwd).logs, path.join(cwd, "previous"));
+    for (const args of [[], ["--dry-run"]]) {
+      await expect(cli(cwd, "setup", ...args)).rejects.toMatchObject({ code: 1, stderr: expect.stringContaining("doctor --stability") });
+      expect(await fs.readFile(ignore, "utf8")).toBe("keep\n");
+    }
+  }));
+  it("does not transcode a non-UTF8 ignore file", () => withTempDir(async cwd => {
+    const ignore = path.join(cwd, ".gitignore");
+    const original = Buffer.from([0xff, 0xfe, 65, 0]);
+    await fs.writeFile(ignore, original);
+    await expect(cli(cwd, "setup")).rejects.toMatchObject({ code: 1 });
+    expect(await fs.readFile(ignore)).toEqual(original);
+    expect(await fs.readdir(cwd)).toEqual([".gitignore"]);
+  }));
+});

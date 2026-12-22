@@ -7,7 +7,7 @@ description: Use when continuing a persistent BriefOps worker in a fresh Codex t
 
 The BriefOps plugin is a local CLI helper. It does not require network access and does not publish to a marketplace.
 
-Once per session, check `command -v briefops` and `briefops --version` (expected 3.0.0). If missing or mismatched, report `Status: setup-required`. Do not continue by silently skipping BriefOps. Do not download a CLI or replace the local build automatically.
+Once per session, check `command -v briefops` and `briefops --version` (expected 3.1.0). If missing or mismatched, report `Status: setup-required`. Do not continue by silently skipping BriefOps. Do not download a CLI or replace the local build automatically.
 
 BriefOps may update directory-local `.briefops/` memory. Use `--export-policy shared-only` before copying context outside the local workspace, and ask before applying skill patches.
 

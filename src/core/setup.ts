@@ -1,3 +1,4 @@
+import { isUtf8 } from "node:buffer";
 import { lstat, readFile } from "node:fs/promises";
 import path from "node:path";
 import { bootstrapWorkspace, reuseQuickProfile } from "./bootstrap.js";
@@ -25,8 +26,9 @@ async function planIgnore(cwd: string): Promise<SetupPlan["gitignore"]> {
   const protection = await gitProtection(cwd);
   if (protection === "tracked") throw new BriefOpsError(".briefops contains tracked files. Review the Git index before setup.");
   if (protection === "unknown") throw new BriefOpsError("Git protection is unknown. Check Git and run briefops doctor --privacy.");
-  const content = stat ? await readFile(file, "utf8") : "";
-  return hasLocalRule(content) && protection !== "exposed" ? "keep" : "append";
+  const content = stat ? await readFile(file) : Buffer.alloc(0);
+  if (!isUtf8(content) || content.includes(0)) throw new BriefOpsError("Expected UTF-8 text in .gitignore. Check its encoding before setup.");
+  return hasLocalRule(content.toString("utf8")) && protection !== "exposed" ? "keep" : "append";
 }
 
 export async function planSetup({ cwd, tool }: SetupOptions): Promise<SetupPlan> {
@@ -34,6 +36,13 @@ export async function planSetup({ cwd, tool }: SetupOptions): Promise<SetupPlan>
   const reuse = await reuseQuickProfile(cwd).catch(() => {
     throw new BriefOpsError("Existing workspace does not match the starter profile. Check briefops worker list and briefops doctor --stability.");
   });
+  if (reuse && !(await runStabilityDoctor({ cwd })).ok) {
+    throw new BriefOpsError("Existing workspace failed checks. Review briefops worker list and briefops doctor --stability.");
+  }
+  return { cwd, tool, profile: reuse ? "reuse" : "create", gitignore, ...await inspectInstructions(cwd, tool) };
+}
+
+async function inspectInstructions(cwd: string, tool?: SetupTool) {
   const files = await planFiles(cwd, tool ? [renderSetupInstructions(tool)] : []);
   const warnings: string[] = [];
   if (tool === "cursor") {
@@ -52,12 +61,21 @@ export async function planSetup({ cwd, tool }: SetupOptions): Promise<SetupPlan>
       }
     }
   }
-  return { cwd, tool, profile: reuse ? "reuse" : "create", gitignore, files, warnings };
+  return { files, warnings };
+}
+
+async function checkInstructions(plan: SetupPlan) {
+  const { files } = await inspectInstructions(plan.cwd, plan.tool);
+  checkConflicts(files);
+  if (files[0]?.action !== plan.files[0]?.action) {
+    throw new BriefOpsError("Instructions changed during setup. Preview again with --dry-run.");
+  }
 }
 
 export async function applySetup(plan: SetupPlan): Promise<SetupResult> {
   const { cwd } = plan;
   checkConflicts(plan.files);
+  await checkInstructions(plan);
   const result = await bootstrapWorkspace({
     cwd, quick: true, codex: false, plugin: false, fixGitignore: false, doctor: false
   });
@@ -76,6 +94,7 @@ export async function applySetup(plan: SetupPlan): Promise<SetupResult> {
     throw new BriefOpsError("Workspace checks failed. Run briefops doctor --privacy and briefops doctor --stability.");
   }
   try {
+    await checkInstructions(plan);
     await applyFiles(cwd, plan.files);
   } catch (error) {
     throw new BriefOpsError(`Workspace ready. Instructions failed. ${error instanceof Error ? error.message : String(error)}`);
