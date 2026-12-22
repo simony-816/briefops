@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { displayNameSchema } from "./displayName.js";
 
 export const workerStatuses = ["active", "draft", "archived"] as const;
 
 export const workerProfileSchema = z.object({
   name: z.string().min(1),
+  display_name: displayNameSchema.optional(),
   description: z.string().default(""),
   project: z.string().optional(),
   default_skills: z.array(z.string()).default([]),

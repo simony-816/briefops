@@ -1,3 +1,4 @@
+import { withResumeReads } from "./core/resumeReads.js";
 import { Command } from "commander";
 import { registerApproveCommand } from "./commands/approve.js";
 import { registerBriefCommands } from "./commands/brief.js";
@@ -60,5 +61,10 @@ export function buildProgram(): Command {
 }
 
 export async function main(argv: string[]): Promise<void> {
-  await buildProgram().parseAsync(argv);
+  const parse = () => buildProgram().parseAsync(argv);
+  if (argv[2] === "prime" || argv[2] === "continue") {
+    await withResumeReads(parse);
+    return;
+  }
+  await parse();
 }

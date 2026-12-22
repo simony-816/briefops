@@ -8,6 +8,8 @@ BriefOps is local-first. It stores work history, memory, proposals, patches, gen
 
 `shared-only` is for artifacts that may leave the local workspace. It includes only memory items marked `visibility: shared` and `exportable: true`.
 
+Before sharing, review the task, completion promise and any supplied IDs. A named worker can also expose its canonical project ID. Shared-only `prime` hides automatically selected worker names and the private fields `logId`, `lastResult` and `lastResultOmitted`. Full routing JSON echoes supplied task text. Use `harness route --compact` to suppress it.
+
 Shared-only omits:
 
 - private memory,
@@ -27,7 +29,7 @@ Shared-only omits:
 
 ## Local Memory And Explicit Boundaries
 
-BriefOps applies directory-local memory from `briefops finish` by default and keeps proposal files as an audit trail. This updates files under the current repository's `.briefops/` workspace only.
+BriefOps applies explicit durable fields from `briefops finish` locally by default and keeps proposal files as an audit trail. Inferred suggestions require review or explicit opt-in. This updates files under the current repository's `.briefops/` workspace only.
 
 Explicit direction is still required before applying skill patches or sharing private memory outside the local workspace. Use `--export-policy shared-only` for portable or committable context.
 
@@ -43,4 +45,4 @@ Explicit direction is still required before applying skill patches or sharing pr
 
 `briefops doctor --security --fix-stale-locks` removes stale lock files only. It does not remove fresh locks or other workspace files.
 
-`briefops doctor --strict --json` aggregates stability, security, privacy, and memory hygiene. It reports `releaseReady: false` when any warning or failure remains, so privacy warnings such as an unignored `.briefops/` workspace cannot silently pass a release gate.
+`briefops doctor --strict --json` aggregates stability, security, privacy, memory hygiene and runtime readiness. It reports `releaseReady: false` when any warning or failure remains, so privacy warnings such as an unignored `.briefops/` workspace cannot silently pass a release gate.

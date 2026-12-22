@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { BriefOpsError } from "./errors.js";
 import { readWorkLog } from "./log.js";
+import type { WorkLog } from "../schemas/log.js";
 import { withWorkspaceLock } from "./lock.js";
 import { addMemoryIfMissingUnlocked, parseMemoryEvidenceRefs } from "./memory.js";
 import { formatDateStamp, normalizeName, slugForFilename, workspacePaths } from "./paths.js";
@@ -38,48 +39,15 @@ function proposalId(date = new Date()): string {
   return `memprop_${formatDateStamp(date)}_${randomBytes(3).toString("hex")}`;
 }
 
-const tagKeywords = [
-  "turnover",
-  "slippage",
-  "risk",
-  "rebalance",
-  "policy",
-  "test",
-  "release",
-  "billing",
-  "localization",
-  "security",
-  "performance",
-  "migration"
-] as const;
-
-function tagsFromText(value: string): string[] {
-  const lower = value.toLowerCase();
-  const tags = tagKeywords.filter((tag) => lower.includes(tag));
-  return [...new Set(tags)];
-}
-
-function extractPrefixedNotes(notes: string, prefix: "decision" | "fact"): MemoryProposalEntry[] {
+// Legacy text hints may produce review drafts. They never authorize a write
+// to active memory or change which structured fields are eligible.
+function prefixedNotes(notes: string, prefix: "decision" | "fact"): string[] {
   return notes
     .split(/\r?\n/)
     .map((line) => line.trim())
     .filter((line) => line.toLowerCase().startsWith(`${prefix}:`))
     .map((line) => line.slice(prefix.length + 1).trim())
-    .filter(Boolean)
-    .map((content) => ({
-      category: prefix === "decision" ? "decisions" as const : "facts" as const,
-      type: prefix,
-      status: "active" as const,
-      content,
-      tags: tagsFromText(content),
-      visibility: "private" as const,
-      exportable: false,
-      evidence: [],
-      rationale: `Extracted from work log note prefix: ${prefix}.`,
-      origin: "explicit" as const,
-      confidence: "verified" as const
-      ,supersedes: []
-    }));
+    .filter(Boolean);
 }
 
 function isIncidentCandidate(result: string): boolean {
@@ -112,14 +80,14 @@ function entry(options: {
     status: "active",
     content: options.content.trim(),
     source: options.source,
-    tags: tagsFromText(options.content),
+    tags: [],
     visibility: "private",
     exportable: false,
     evidence: options.evidence ?? [],
     rationale: options.rationale,
     origin: options.origin ?? "explicit",
-    confidence: options.confidence ?? "verified"
-    ,supersedes: []
+    confidence: options.confidence ?? "verified",
+    supersedes: []
   };
 }
 
@@ -142,20 +110,32 @@ export async function proposeMemoryFromLog(
   options: ProposeMemoryFromLogOptions
 ): Promise<{ path: string; proposal: MemoryProposal }> {
   const cwd = options.cwd ?? process.cwd();
-  return withWorkspaceLock({ cwd, name: "memory-proposal" }, async () =>
-    proposeMemoryFromLogUnlocked({
-      ...options,
-      cwd
-    })
-  );
+  return withWorkspaceLock({ cwd, name: "memory-proposal" }, async () => {
+    const log = await readWorkLog(cwd, options.fromLog);
+    const proposal = buildLogProposal(log, { includeSuggestions: true });
+    return { path: await writeProposal(cwd, proposal), proposal };
+  });
 }
 
-async function proposeMemoryFromLogUnlocked(
-  options: ProposeMemoryFromLogOptions
-): Promise<{ path: string; proposal: MemoryProposal }> {
-  const cwd = options.cwd ?? process.cwd();
-  await requireWorkspace(cwd);
-  const log = await readWorkLog(cwd, options.fromLog);
+// finish has already validated and saved this exact log. Reuse it rather than
+// scanning the entire history or resolving "latest" after another write.
+export async function proposeMemoryForFinish(options: {
+  cwd: string;
+  log: WorkLog;
+  includeSuggestions: boolean;
+  incidentResult: boolean;
+}): Promise<{ path: string; proposal: MemoryProposal }> {
+  const proposal = buildLogProposal(options.log, options);
+  return withWorkspaceLock({ cwd: options.cwd, name: "memory-proposal" }, async () => ({
+    path: await writeProposal(options.cwd, proposal),
+    proposal
+  }));
+}
+
+function buildLogProposal(
+  log: WorkLog,
+  options: { includeSuggestions: boolean; incidentResult?: boolean }
+): MemoryProposal {
   const createdAt = new Date().toISOString();
   const evidence = evidenceFromLogFiles(log.files_changed);
   const proposals: MemoryProposalEntry[] = [
@@ -194,41 +174,38 @@ async function proposeMemoryFromLogUnlocked(
         rationale: "Extracted from work log incident.",
         evidence
       })
-    ),
-    ...log.next_steps
-      .filter(isNormativeNextStep)
-      .map((step) =>
-        entry({
-          type: "decision",
-          content: step,
-          source: log.id,
-          rationale: "Extracted from normative work log next step.",
-          evidence,
-          origin: "inferred",
-          confidence: "unverified"
-        })
-      ),
-    ...extractPrefixedNotes(log.notes, "decision"),
-    ...extractPrefixedNotes(log.notes, "fact")
-  ];
+    )
+  ].filter((item) => item.content.length > 0);
 
-  if (isIncidentCandidate(log.result)) {
-    proposals.push(entry({
-      type: "incident",
-      content: log.result,
-      source: log.id,
-      rationale: "Extracted from work log result because it contains failure/risk language.",
-      evidence,
-      origin: "inferred",
-      confidence: "unverified"
-    }));
+  // A translated result or next step must neither block explicit entries
+  // nor silently add more items to an automatic local promotion.
+  if (proposals.length === 0 || options.includeSuggestions) {
+    const suggest = (type: MemoryProposalEntry["type"], content: string, rationale: string) => {
+      proposals.push(entry({
+        type, content, rationale, source: log.id, evidence,
+        origin: "inferred", confidence: "unverified"
+      }));
+    };
+    for (const step of log.next_steps.filter(isNormativeNextStep)) {
+      suggest("decision", step, "Suggested from a work log next step.");
+    }
+    for (const type of ["decision", "fact"] as const) {
+      for (const content of prefixedNotes(log.notes, type)) {
+        suggest(type, content, `Suggested from work log note prefix: ${type}.`);
+      }
+    }
+    if (options.incidentResult || isIncidentCandidate(log.result)) {
+      suggest("incident", log.result, options.incidentResult
+        ? "Suggested from a result marked with incident importance."
+        : "Suggested from failure or risk language in the result.");
+    }
   }
 
   if (proposals.length === 0) {
     throw new BriefOpsError(`${NO_MEMORY_PROPOSAL_CANDIDATES_PREFIX} ${log.id}`);
   }
 
-  const proposal = memoryProposalSchema.parse({
+  return memoryProposalSchema.parse({
     id: proposalId(new Date(createdAt)),
     created_at: createdAt,
     from_log: log.id,
@@ -238,10 +215,6 @@ async function proposeMemoryFromLogUnlocked(
     worker: log.worker,
     items: proposals
   });
-  return {
-    path: await writeProposal(cwd, proposal),
-    proposal
-  };
 }
 
 export async function readMemoryProposal(cwd: string, id: string): Promise<MemoryProposal> {

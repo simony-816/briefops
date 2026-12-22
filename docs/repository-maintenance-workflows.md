@@ -47,7 +47,7 @@ Use this workflow when bugs, support requests, or feature proposals need project
 
 ```bash
 briefops prime --worker repo-worker --task "Triage new issues." --format codex --max-tokens 800
-briefops harness route --task "Triage new issues."
+briefops harness route --type exploratory-research --compact
 ```
 
 During triage, record only facts that will help future work:

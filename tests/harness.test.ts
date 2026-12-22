@@ -26,12 +26,13 @@ describe("Master Harness routing", () => {
 
   it("routes UI work to visual evidence", () => {
     const result = routeHarnessTask({
+      taskType: "ui-change",
       task: "Update the dashboard layout and verify the responsive UI."
     });
 
-    expect(result.route.taskType).toBe("ui-change");
-    expect(result.route.verification).toContain("Level 4");
-    expect(result.route.artifacts).toContain("screenshot or render evidence");
+    expect(result.route?.taskType).toBe("ui-change");
+    expect(result.route?.verification).toContain("Level 4");
+    expect(result.route?.artifacts).toContain("screenshot or render evidence");
   });
 
   it("allows explicit task type overrides", () => {
@@ -41,7 +42,7 @@ describe("Master Harness routing", () => {
     });
 
     expect(result.inferred).toBe(false);
-    expect(result.route.taskType).toBe("release-preparation");
+    expect(result.route?.taskType).toBe("release-preparation");
   });
 
   it("renders a human-readable workflow contract", () => {

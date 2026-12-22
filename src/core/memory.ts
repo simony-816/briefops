@@ -1,3 +1,6 @@
+import { searchKey, taskMatcher } from "./searchText.js";
+import { listWorkLogs } from "./log.js";
+import { readMemoryOnce } from "./resumeReads.js";
 import { randomBytes } from "node:crypto";
 import { BriefOpsError } from "./errors.js";
 import { withWorkspaceLock } from "./lock.js";
@@ -22,6 +25,8 @@ import {
   type MemoryVisibility
 } from "../schemas/memory.js";
 import { filterMemoryForExport, normalizeExportPolicy, type ExportPolicy } from "./exportPolicy.js";
+
+export { taskKeywords } from "./searchText.js";
 
 const categoryToItemType: Record<MemoryCategory, MemoryItem["type"]> = {
   facts: "fact",
@@ -201,13 +206,16 @@ export async function addMemoryIfMissingUnlocked(options: AddMemoryOptions): Pro
   const category = normalizeMemoryCategory(options.type);
   const project = options.project ? normalizeName(options.project) : undefined;
   const skill = options.skill ? normalizeName(options.skill) : undefined;
-  const content = options.content.trim();
+  const contentKey = searchKey(options.content.trim());
+  const visibility = normalizeMemoryVisibility(options.visibility);
   const existing = (await readMemoryFile(cwd, category)).items.find(
     (item) =>
       item.project === project &&
       item.skill === skill &&
       item.type === categoryToItemType[category] &&
-      item.content.trim().toLowerCase() === content.toLowerCase()
+      item.visibility === visibility &&
+      item.exportable === (options.exportable ?? false) &&
+      searchKey(item.content.trim()) === contentKey
   );
 
   if (existing) {
@@ -276,16 +284,18 @@ export async function listMemory(filters: ListMemoryFilters = {}): Promise<Memor
   const status = filters.status ? normalizeMemoryStatus(filters.status) : undefined;
   const project = filters.project ? normalizeName(filters.project) : undefined;
   const skill = filters.skill ? normalizeName(filters.skill) : undefined;
-  const tag = filters.tag?.trim();
+  const tag = filters.tag?.trim().normalize("NFC");
   const items = (
-    await Promise.all(categories.map((category) => readMemoryFile(cwd, category)))
+    await Promise.all(categories.map((category) =>
+      readMemoryOnce(memoryFilePath(cwd, category), () => readMemoryFile(cwd, category))
+    ))
   ).flatMap((file) => file.items);
 
   return items
     .filter((item) => (project ? item.project === project : true))
     .filter((item) => (skill ? item.skill === skill : true))
     .filter((item) => (status ? item.status === status : true))
-    .filter((item) => (tag ? item.tags.includes(tag) : true))
+    .filter((item) => (tag ? item.tags.some(value => value.normalize("NFC") === tag) : true))
     .sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
@@ -371,40 +381,6 @@ const itemTypeToCategory: Record<MemoryItem["type"], MemoryCategory> = {
   deprecated: "deprecated"
 };
 
-const stopwords = new Set([
-  "this",
-  "that",
-  "with",
-  "from",
-  "into",
-  "about",
-  "should",
-  "would",
-  "could",
-  "previous",
-  "latest",
-  "recent",
-  "review",
-  "task",
-  "change",
-  "changes",
-  "continue",
-  "finish",
-  "update"
-]);
-
-export function taskKeywords(value?: string): Set<string> {
-  return new Set(
-    (value ?? "")
-      .toLowerCase()
-      .split(/[^a-z0-9가-힣_-]+/i)
-      .flatMap((word) => word.split(/[-_]+/))
-      .map((word) => word.trim())
-      .filter((word) => word.length >= 4)
-      .filter((word) => !stopwords.has(word))
-  );
-}
-
 function freshnessScore(createdAt: string): number {
   const created = Date.parse(createdAt);
   if (Number.isNaN(created)) {
@@ -425,7 +401,7 @@ export function scoreMemoryItem(options: {
   skills?: string[];
   worker?: string;
   task?: string;
-}): MemorySelection {
+}, match = taskMatcher(options.task)): MemorySelection {
   const project = options.project ? normalizeName(options.project) : undefined;
   const skill = options.skill ? normalizeName(options.skill) : undefined;
   const skills = new Set([
@@ -459,12 +435,10 @@ export function scoreMemoryItem(options: {
     reasons.push("worker-related");
   }
 
-  const taskWords = taskKeywords(options.task);
-  const itemWords = taskKeywords(`${options.item.content} ${options.item.tags.join(" ")}`);
-  const overlap = [...taskWords].filter((word) => itemWords.has(word));
-  if (overlap.length > 0) {
-    score += overlap.length * 8;
-    reasons.push(`task match: ${overlap.join("/")}`);
+  const overlap = match([options.item.content, ...options.item.tags].join(" "));
+  if (overlap.score > 0) {
+    score += overlap.score;
+    reasons.push(`task match: ${overlap.terms.join("/")}`);
   }
 
   score += typeWeights[options.item.type];
@@ -485,6 +459,25 @@ export function scoreMemoryItem(options: {
     tier,
     reason: reasons.join(", ") || "no direct match"
   };
+}
+
+// A finish may promote an open risk into a private incident. Hide that copy
+// from future resumes only when the source log proves it came from an old
+// snapshot. Manual, explicitly recorded and untraceable incidents stay intact.
+export async function withoutPastRisks(
+  items: MemoryItem[], cwd: string, project?: string, worker?: string
+): Promise<MemoryItem[]> {
+  if (!project || !worker || !items.some(item => item.type === "incident" && item.source.startsWith("log_"))) {
+    return items;
+  }
+  const logs = await listWorkLogs({ cwd, project, worker, limit: Number.MAX_SAFE_INTEGER });
+  const prior = new Map(logs.slice(1).map(log => [log.id, log]));
+  return items.filter(item => {
+    if (item.type !== "incident" || item.visibility !== "private") return true;
+    const source = prior.get(item.source);
+    if (!source || source.incidents.some(text => text.trim() === item.content)) return true;
+    return !source.open_risks.some(text => text.trim() === item.content);
+  });
 }
 
 export async function selectRelevantMemory(
@@ -508,7 +501,10 @@ export async function selectRelevantMemory(
     }
     return true;
   });
-  const ordered = candidates
+  const relevant = exportPolicy === "shared-only" ? candidates
+    : await withoutPastRisks(candidates, options.cwd, options.project, options.worker);
+  const match = taskMatcher(options.task);
+  const ordered = relevant
     .map((item) =>
       scoreMemoryItem({
         item,
@@ -517,7 +513,7 @@ export async function selectRelevantMemory(
         skills: options.skills,
         worker: options.worker,
         task: options.task
-      })
+      }, match)
     )
     .filter((selection) => selection.score > 0)
     .sort(

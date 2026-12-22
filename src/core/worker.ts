@@ -1,7 +1,8 @@
+import path from "node:path";
 import { BriefOpsError } from "./errors.js";
 import { withWorkspaceLock } from "./lock.js";
-import { listWorkLogs } from "./log.js";
-import { listMemory } from "./memory.js";
+import { listWorkLogs, logsForResume } from "./log.js";
+import { listMemory, withoutPastRisks } from "./memory.js";
 import { estimateTokens, truncateToTokenBudget } from "./tokens.js";
 import { normalizeName, workerFilePath, workerSummaryFilePath, workspacePaths } from "./paths.js";
 import {
@@ -19,6 +20,7 @@ import YAML from "yaml";
 export type CreateWorkerOptions = {
   cwd?: string;
   name: string;
+  displayName?: string;
   description?: string;
   project?: string;
   skills?: string[] | string;
@@ -81,6 +83,7 @@ export async function createWorker(
   const name = normalizeName(options.name);
   const worker = workerProfileSchema.parse({
     name,
+    ...(options.displayName !== undefined ? { display_name: options.displayName } : {}),
     description: options.description ?? "",
     project: options.project ? normalizeName(options.project) : undefined,
     default_skills: normalizeList(options.skills),
@@ -151,13 +154,14 @@ export async function listWorkers(filters: ListWorkerFilters = {}): Promise<Work
 
 export async function summarizeWorker(cwd: string, name: string, limit = 5): Promise<string> {
   const worker = await readWorker(cwd, name);
-  const directLogs = await listWorkLogs({ cwd, worker: worker.name, limit });
+  const project = worker.project;
+  const directLogs = await listWorkLogs({ cwd, project, worker: worker.name, limit });
   const skillLogs =
     directLogs.length > 0 || worker.default_skills.length === 0
       ? []
       : (
           await Promise.all(
-            worker.default_skills.map((skill) => listWorkLogs({ cwd, skill, limit }))
+            worker.default_skills.map((skill) => listWorkLogs({ cwd, project, skill, limit }))
           )
         ).flat();
   const logs = [...directLogs, ...skillLogs]
@@ -179,6 +183,7 @@ export async function summarizeWorker(cwd: string, name: string, limit = 5): Pro
 export async function refreshWorkerSummary(options: {
   cwd?: string;
   name: string;
+  project?: string;
   limit?: number;
 }): Promise<{ path: string; content: string; tokens: number }> {
   const cwd = options.cwd ?? process.cwd();
@@ -193,18 +198,20 @@ export async function refreshWorkerSummary(options: {
 export async function refreshWorkerSummaryUnlocked(options: {
   cwd?: string;
   name: string;
+  project?: string;
   limit?: number;
 }): Promise<{ path: string; content: string; tokens: number }> {
   const cwd = options.cwd ?? process.cwd();
   const worker = await readWorker(cwd, options.name);
+  const project = options.project ? normalizeName(options.project) : worker.project;
   const limit = options.limit ?? 20;
-  const logs = await listWorkLogs({ cwd, worker: worker.name, limit });
+  const logs = await listWorkLogs({ cwd, project, worker: worker.name, limit });
   const skillLogs =
     logs.length > 0 || worker.default_skills.length === 0
       ? []
       : (
           await Promise.all(
-            worker.default_skills.map((skill) => listWorkLogs({ cwd, skill, limit }))
+            worker.default_skills.map((skill) => listWorkLogs({ cwd, project, skill, limit }))
           )
         ).flat();
   const recentLogs = [...logs, ...skillLogs]
@@ -213,12 +220,12 @@ export async function refreshWorkerSummaryUnlocked(options: {
   const skillSet = new Set(worker.default_skills);
   const memories = await listMemory({
     cwd,
-    project: worker.project,
+    project,
     status: "active"
   });
-  const workerMemories = memories.filter(
-    (item) => !item.skill || skillSet.size === 0 || skillSet.has(item.skill)
-  );
+  const workerMemories = await withoutPastRisks(memories.filter(
+    (item) => item.confidence !== "unverified" && (!item.skill || skillSet.size === 0 || skillSet.has(item.skill))
+  ), cwd, project, worker.name);
   const lessons = workerMemories
     .filter((item) => item.type === "lesson")
     .map((item) => item.content)
@@ -238,9 +245,9 @@ export async function refreshWorkerSummaryUnlocked(options: {
     "",
     worker.description || "No worker description recorded.",
     "",
-    "## Default Project",
+    "## Project",
     "",
-    worker.project ?? "No default project recorded.",
+    project ?? "No project recorded.",
     "",
     "## Default Skills",
     "",
@@ -257,7 +264,7 @@ export async function refreshWorkerSummaryUnlocked(options: {
     "## Recent Work",
     "",
     recentLogs.length > 0
-      ? recentLogs.map(formatRecentWork).join("\n")
+      ? logsForResume(recentLogs).map(formatRecentWork).join("\n")
       : "- No recent work recorded.",
     "",
     "## Accumulated Lessons",
@@ -279,7 +286,10 @@ export async function refreshWorkerSummaryUnlocked(options: {
     new Date().toISOString(),
     ""
   ].join("\n");
-  const filePath = workerSummaryFilePath(cwd, worker.name);
+  // An override must never replace the default worker's cached summary.
+  const filePath = project && project !== worker.project
+    ? path.join(workspacePaths(cwd).workerSummaries, project, `${normalizeName(worker.name)}.summary.md`)
+    : workerSummaryFilePath(cwd, worker.name);
   await writeTextFile(filePath, content, { force: true });
 
   return {
@@ -292,20 +302,22 @@ export async function refreshWorkerSummaryUnlocked(options: {
 export async function generateWorkerIntelligence(options: {
   cwd?: string;
   name: string;
+  project?: string;
   budget?: number;
 }): Promise<{ content: string; tokens: number }> {
   const cwd = options.cwd ?? process.cwd();
   const worker = await readWorker(cwd, options.name);
+  const project = options.project ? normalizeName(options.project) : worker.project;
   const skillSet = new Set(worker.default_skills);
   const memories = await listMemory({
     cwd,
-    project: worker.project,
+    project,
     status: "active"
   });
-  const workerMemories = memories.filter(
-    (item) => !item.skill || skillSet.size === 0 || skillSet.has(item.skill)
-  );
-  const logs = await listWorkLogs({ cwd, worker: worker.name, limit: 5 });
+  const workerMemories = await withoutPastRisks(memories.filter(
+    (item) => item.confidence !== "unverified" && (!item.skill || skillSet.size === 0 || skillSet.has(item.skill))
+  ), cwd, project, worker.name);
+  const logs = await listWorkLogs({ cwd, project, worker: worker.name, limit: 5 });
   const byType = (type: string, limit: number) =>
     workerMemories
       .filter((item) => item.type === type)
@@ -319,7 +331,7 @@ export async function generateWorkerIntelligence(options: {
     ? worker.style.map((item) => `- ${item}`).join("\n")
     : "- Verify relevant work before completion.";
   const recent = logs.length > 0
-    ? logs.map(formatRecentWork).join("\n")
+    ? logsForResume(logs).map(formatRecentWork).join("\n")
     : "- No items found yet.";
   const content = [
     `# Worker Intelligence: ${worker.name}`,
@@ -378,8 +390,11 @@ export async function readWorkerSummary(cwd: string, name: string): Promise<stri
   }
 }
 
-export async function formatWorkerForBrief(cwd: string, name: string): Promise<string> {
+export async function formatWorkerForBrief(cwd: string, name: string, project?: string): Promise<string> {
   const worker = await readWorker(cwd, name);
+  if (project && project !== worker.project) {
+    return (await generateWorkerIntelligence({ cwd, name, project, budget: worker.max_tokens })).content;
+  }
   const summary = await readWorkerSummary(cwd, name);
   if (summary) {
     return truncateToTokenBudget(summary, worker.max_tokens).text;

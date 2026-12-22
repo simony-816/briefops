@@ -16,7 +16,14 @@
 - Codex-first Master Harness routing for task workflow depth
 - npm package refresh for the 2.1.x public release line
 
-## Near Term After 2.1.x
+## 3.0
+
+- explicit workflow selection and restrictions across handoffs
+- quick setup and automatic project and worker selection
+- local recovery of the last result when a next step is missing
+- compact JSON with an optional strict byte limit
+
+## Near Term
 
 - persistent `.briefops/harness/` route, goal, finding, and verification ledgers
 - stronger Spec-Kit detection and route-aware handoff
@@ -37,4 +44,4 @@
 - web dashboard
 - hosted server
 - required marketplace
-- automatic memory or skill-patch approval
+- automatic approval of inferred memory suggestions or skill patches

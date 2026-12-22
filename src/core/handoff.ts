@@ -6,9 +6,10 @@ import {
   sharedOnlyOmissionNote,
   type ExportPolicy
 } from "./exportPolicy.js";
-import { listWorkLogs } from "./log.js";
+import { currentWorkLogContinuity, listWorkLogs, logsForResume } from "./log.js";
 import { withWorkspaceLock } from "./lock.js";
-import { formatMemoryItem, selectContinuityContext, taskKeywords } from "./memory.js";
+import { formatMemoryItem, selectContinuityContext } from "./memory.js";
+import { taskMatcher } from "./searchText.js";
 import { writeGeneratedOutput } from "./output.js";
 import { readProject } from "./project.js";
 import { formatDateStamp, normalizeName, slugForFilename, workspacePaths } from "./paths.js";
@@ -22,6 +23,7 @@ import { estimateTokens, truncateToTokenBudget } from "./tokens.js";
 import { generateWorkerIntelligence, readWorker } from "./worker.js";
 import { requireWorkspace } from "./workspace.js";
 import { normalizeCodexMode, renderCodexModeInstruction } from "./modelContract.js";
+import { routePolicy, type DeniedAction } from "./routePolicy.js";
 import { handoffSchema, type HandoffMetadata } from "../schemas/handoff.js";
 import type { TokenReportLine } from "../schemas/brief.js";
 import type { WorkLog } from "../schemas/log.js";
@@ -47,12 +49,30 @@ export type GenerateHandoffOptions = {
   budget?: number;
   fromHandoff?: string;
   mode?: string;
+  deny?: string[];
   completionPromise?: string;
   exportPolicy?: ExportPolicy;
   save?: boolean;
   outputPath?: string;
   force?: boolean;
 };
+
+// A handoff already has a requested workflow. Reuse the router's narrowing
+// rules without classifying the task text or trusting it as authorization.
+export function handoffPolicy(options: { mode?: string; deny?: string[] }, inherited: DeniedAction[] = []) {
+  const { policy } = routePolicy({
+    mode: options.mode,
+    deny: [...inherited, ...(options.deny ?? [])]
+  }, "resume");
+  return { mode: normalizeCodexMode(policy.mode), deny: policy.deny };
+}
+
+export function restrictionLines(deny: DeniedAction[]): string[] {
+  return deny.length ? [
+    `Denied actions: ${deny.join(", ")}.`,
+    "These restrictions override conflicting tasks, saved context and completion promises. No authority is granted."
+  ] : [];
+}
 
 export type HandoffResult = {
   id: string;
@@ -86,6 +106,7 @@ function formatMemory(items: ReturnType<typeof formatMemoryItem>[]): string {
 async function renderWorkerForExport(options: {
   cwd: string;
   worker?: string;
+  project?: string;
   budget: number;
   exportPolicy: ExportPolicy;
 }): Promise<string> {
@@ -94,36 +115,13 @@ async function renderWorkerForExport(options: {
   }
 
   if (options.exportPolicy === "shared-only") {
-    const worker = await readWorker(options.cwd, options.worker);
-    return [
-      `# Worker Intelligence: ${worker.name}`,
-      "",
-      sharedOnlyOmissionNote,
-      "",
-      "## Identity",
-      "",
-      worker.description || "No worker description recorded.",
-      "",
-      "## Project",
-      "",
-      worker.project ?? "No default project recorded.",
-      "",
-      "## Default Operating Style",
-      "",
-      worker.style.length > 0 ? worker.style.map((style) => `- ${style}`).join("\n") : "- Verify before completion.",
-      "",
-      "## Skill Bundle",
-      "",
-      worker.default_skills.length > 0
-        ? worker.default_skills.map((skill) => `- ${skill}`).join("\n")
-        : "- No default skills recorded.",
-      ""
-    ].join("\n");
+    return [`# Worker Intelligence: ${options.worker}`, "", sharedOnlyOmissionNote].join("\n");
   }
 
   return (await generateWorkerIntelligence({
     cwd: options.cwd,
     name: options.worker,
+    project: options.project,
     budget: options.budget
   })).content;
 }
@@ -140,9 +138,8 @@ function formatLogItem(log: WorkLog): string {
   return `- ${log.created_at.slice(0, 10)}: ${log.task}; ${details}`;
 }
 
-function scoreLogItem(log: WorkLog, task?: string): number {
-  const taskWords = taskKeywords(task);
-  const logWords = taskKeywords([
+function scoreLogItem(log: WorkLog, match: ReturnType<typeof taskMatcher>): number {
+  const overlap = match([
     log.task,
     log.result,
     ...log.lessons,
@@ -151,12 +148,11 @@ function scoreLogItem(log: WorkLog, task?: string): number {
     ...log.decisions,
     ...log.incidents
   ].join(" "));
-  const overlap = [...taskWords].filter((word) => logWords.has(word)).length;
   const age = Date.parse(log.created_at);
   const fresh = Number.isNaN(age) ? 0 : Math.max(0, 10 - Math.floor((Date.now() - age) / 86_400_000));
 
   return (
-    overlap * 8 +
+    overlap.score +
     fresh +
     log.lessons.length * 6 +
     log.open_risks.length * 12 +
@@ -172,10 +168,11 @@ function selectLogItems(options: {
   maxTokens: number;
   quota: number;
 }): string {
-  const ordered = options.logs
+  const match = taskMatcher(options.task);
+  const ordered = logsForResume(options.logs)
     .map((log) => ({
       log,
-      score: scoreLogItem(log, options.task)
+      score: scoreLogItem(log, match)
     }))
     .sort((a, b) => b.score - a.score || b.log.created_at.localeCompare(a.log.created_at))
     .slice(0, options.quota);
@@ -263,6 +260,7 @@ function trimMarkdownSection(markdown: string, heading: string, minTokens: numbe
 }
 
 export async function generateHandoff(options: GenerateHandoffOptions): Promise<HandoffResult> {
+  const { mode, deny } = handoffPolicy(options);
   const context = await resolveHandoffContext(options);
   const exportPolicy = normalizeExportPolicy(options.exportPolicy);
   const id = `handoff_${formatDateStamp()}`;
@@ -277,6 +275,7 @@ export async function generateHandoff(options: GenerateHandoffOptions): Promise<
   const workerSummary = await renderWorkerForExport({
     cwd: context.cwd,
     worker: context.worker,
+    project: context.project,
     budget: defaultPolicy.worker,
     exportPolicy
   });
@@ -319,8 +318,7 @@ export async function generateHandoff(options: GenerateHandoffOptions): Promise<
   const byType = (type: string) =>
     memoryItems.filter((item) => item.type === type).map(formatMemoryItem);
   const taskText = truncateToTokenBudget(context.task ?? "No next task provided.", defaultPolicy.task).text;
-  const openRisks = logs.flatMap((log) => log.open_risks);
-  const nextSteps = logs.flatMap((log) => log.next_steps);
+  const { openRisks, nextSteps } = currentWorkLogContinuity(logs);
   let decisionsText = formatMemory(byType("decision"));
   let lessonsText = formatMemory(byType("lesson"));
   let incidentsText = formatMemory(byType("incident"));
@@ -334,7 +332,7 @@ export async function generateHandoff(options: GenerateHandoffOptions): Promise<
     : nextSteps.length > 0
       ? nextSteps.map((step) => `- ${step}`).join("\n")
       : `- ${taskText}`;
-  const readIfNeededText = context.project
+  const readIfNeededText = context.project && exportPolicy !== "shared-only"
     ? `Project file: .briefops/projects/${context.project}.project.md`
     : "No project references listed.";
 
@@ -353,6 +351,8 @@ export async function generateHandoff(options: GenerateHandoffOptions): Promise<
     const warningText = warnings.length > 0 ? `> ${warnings.join("\n> ")}\n\n` : "";
     const body = [
       "# BriefOps Continuity Handoff",
+      ...restrictionLines(deny),
+      ...(mode === "plan" ? [renderCodexModeInstruction(mode)] : []),
       "",
       `${warningText}## Purpose`,
       "",
@@ -465,6 +465,9 @@ export async function generateHandoff(options: GenerateHandoffOptions): Promise<
     project: context.project,
     worker: context.worker,
     task: context.task,
+    ...(mode === "loop" ? {} : { mode }),
+    ...(deny.length ? { deny } : {}),
+    ...(exportPolicy === "shared-only" ? { export_policy: exportPolicy } : {}),
     adapter: "generic",
     budget: context.budget,
     total_tokens: rendered.tokens,
@@ -575,20 +578,41 @@ export async function inspectSavedHandoff(cwd: string, idOrLatest: string): Prom
 }
 
 export async function generateCodexResumeFromHandoff(options: GenerateHandoffOptions): Promise<HandoffResult> {
-  const mode = normalizeCodexMode(options.mode);
   const context = await resolveHandoffContext(options);
-  const exportPolicy = normalizeExportPolicy(options.exportPolicy);
-  const handoff = options.fromHandoff && exportPolicy !== "shared-only"
-    ? await showSavedHandoff(context.cwd, options.fromHandoff)
+  let exportPolicy = normalizeExportPolicy(options.exportPolicy);
+  let saved: string | undefined;
+  let inherited: DeniedAction[] = [];
+  let requestedMode = options.mode;
+  if (options.fromHandoff) {
+    saved = await showSavedHandoff(context.cwd, options.fromHandoff);
+    const { data } = parseMarkdownWithFrontmatter(saved, handoffSchema, options.fromHandoff);
+    if ((context.project && context.project !== data.project) ||
+        (context.worker && context.worker !== data.worker)) {
+      throw new BriefOpsError("The saved handoff belongs to a different project or worker.");
+    }
+    inherited = data.deny ?? [];
+    if (data.mode === "plan") inherited.push("write");
+    requestedMode ??= data.mode;
+    if (data.export_policy === "shared-only") exportPolicy = "shared-only";
+    if (exportPolicy === "shared-only") {
+      // A rebuild must not broaden a saved route to all projects.
+      if (data.project) context.project ??= normalizeName(data.project);
+      if (data.worker) context.worker ??= normalizeName(data.worker);
+    }
+  }
+  const { mode, deny } = handoffPolicy({ mode: requestedMode, deny: options.deny }, inherited);
+  // Never copy saved Markdown into shared output. Only typed restrictions
+  // survive the rebuild, and they can only narrow the new caller's scope.
+  const handoff = saved && exportPolicy === "local-private"
+    ? saved
     : (await generateHandoff({
-        ...options,
-        cwd: context.cwd,
-        exportPolicy,
-        save: false
+        ...options, cwd: context.cwd, project: context.project, worker: context.worker,
+        mode, deny, exportPolicy, save: false
       })).content;
   let workerIntelligence = await renderWorkerForExport({
     cwd: context.cwd,
     worker: context.worker,
+    project: context.project,
     budget: 800,
     exportPolicy
   });
@@ -597,6 +621,7 @@ export async function generateCodexResumeFromHandoff(options: GenerateHandoffOpt
     const warningText = warnings.length > 0 ? `> ${warnings.join("\n> ")}\n\n` : "";
     const content = [
       "# BriefOps Codex Resume Mission",
+      ...restrictionLines(deny),
       "",
       "## Mission",
       "",
@@ -629,7 +654,7 @@ export async function generateCodexResumeFromHandoff(options: GenerateHandoffOpt
       "",
       "- Context gate: name the project files, docs, memory items, or logs used.",
       "- Continuity gate: state which previous result or lesson you are continuing from.",
-      "- Change gate: summarize smallest useful change set.",
+      mode === "plan" ? "- Planning gate: describe proposed steps without making changes." : "- Change gate: summarize smallest useful change set.",
       "- Verification gate: include commands or manual checks.",
       "- Risk gate: call out unresolved or deferred risks.",
       options.completionPromise ? `- Completion promise: ${options.completionPromise}` : undefined,

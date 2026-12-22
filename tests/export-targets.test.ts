@@ -73,7 +73,7 @@ describe("harness router exports", { timeout: CLI_TEST_TIMEOUT_MS }, () => {
     expect(result.files[0].content).toContain("BriefOps memory is local repo state");
     expect(result.files[0].content).not.toContain("Accumulated Lessons");
     expect(result.files[0].content).not.toContain("Recent Work");
-    expect(result.files[0].tokens).toBeLessThanOrEqual(800);
+    expect(result.files[0].tokens).toBeLessThanOrEqual(500);
   });
 
   it("generates router-only CLAUDE.md content", () => {

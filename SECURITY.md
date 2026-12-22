@@ -6,9 +6,10 @@ BriefOps is a local-first CLI. It stores project memory, work logs, generated pr
 
 | Version | Supported |
 | --- | --- |
+| 3.x | Current release line |
 | 2.x | Security fixes accepted |
 | 1.x | Security fixes accepted for critical issues |
-| 0.2.x alpha | Not supported; upgrade to 2.x |
+| 0.2.x alpha | Unsupported. Upgrade to 3.x. |
 
 ## Reporting A Vulnerability
 
@@ -32,7 +33,7 @@ Do not commit `.briefops/` unless you intentionally curated the contents for sha
 ```bash
 briefops doctor --privacy
 briefops prime --export-policy shared-only
-briefops pack resume --export-policy shared-only
+briefops pack resume --worker <worker> --task "<task>" --export-policy shared-only
 ```
 
 before sharing generated context outside your local machine.

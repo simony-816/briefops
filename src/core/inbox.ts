@@ -1,4 +1,4 @@
-import { listWorkLogs } from "./log.js";
+import { currentWorkLogContinuity, listWorkLogs } from "./log.js";
 import { listMemory } from "./memory.js";
 import { listMemoryProposals } from "./memoryProposal.js";
 import { listSkillPatches } from "./patch.js";
@@ -51,6 +51,7 @@ export async function getInboxSummary(options: InboxOptions = {}): Promise<Inbox
     worker: workerName,
     limit: 20
   });
+  const currentContinuity = currentWorkLogContinuity(logs);
   const memory = await listMemory({
     cwd,
     project: effectiveProject,
@@ -66,7 +67,7 @@ export async function getInboxSummary(options: InboxOptions = {}): Promise<Inbox
   return {
     pendingMemoryProposals: memoryProposals.length,
     pendingSkillPatches: skillPatches.length,
-    openRisks: logs.flatMap((log) => log.open_risks).length,
+    openRisks: currentContinuity.openRisks.length,
     staleMemory,
     deprecatedMemory,
     recommendedCommands: [

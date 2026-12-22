@@ -6,6 +6,7 @@ export function registerBootstrapCommand(program: Command): void {
   program
     .command("bootstrap")
     .description("Initialize BriefOps and install first-context Codex guidance for this repo.")
+    .option("--quick", "Set up a new workspace with project local, worker default, and skill general.")
     .option("--force", "Update existing generated guidance/plugin files when safe.")
     .option("--no-codex", "Skip AGENTS.md Codex guidance and prompt pack installation.")
     .option("--no-plugin", "Skip local Codex plugin bundle installation.")
@@ -13,6 +14,7 @@ export function registerBootstrapCommand(program: Command): void {
     .option("--no-doctor", "Skip privacy and stability doctor checks.")
     .action(async (options: Record<string, unknown>) => {
       const result = await bootstrapWorkspace({
+        quick: Boolean(options.quick),
         force: Boolean(options.force),
         codex: options.codex as boolean | undefined,
         plugin: options.plugin as boolean | undefined,
@@ -21,6 +23,9 @@ export function registerBootstrapCommand(program: Command): void {
       });
 
       console.log("BriefOps bootstrap complete.");
+      if (options.quick) {
+        console.log("Quick profile: project local, worker default, skill general.");
+      }
       printTable([
         ["Item", "Status", "Path"],
         ["Workspace", "ready", result.root],

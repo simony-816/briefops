@@ -70,6 +70,7 @@ export function registerWorkerCommands(program: Command): void {
   worker
     .command("create <name>")
     .description("Create a worker profile.")
+    .option("--display-name <label>", "Local Unicode label. Use the original name as the ID.")
     .option("--description <description>", "Worker description.")
     .option("--project <project>", "Default project.")
     .option("--skills <skills>", "Comma-separated default skills.")
@@ -79,6 +80,7 @@ export function registerWorkerCommands(program: Command): void {
     .action(async (name: string, options: Record<string, unknown>) => {
       const result = await createWorker({
         name,
+        displayName: options.displayName as string | undefined,
         description: options.description as string | undefined,
         project: options.project as string | undefined,
         skills: parseCommaList(options.skills as string | undefined),
@@ -103,14 +105,16 @@ export function registerWorkerCommands(program: Command): void {
         return;
       }
 
+      const hasLabels = workers.some((item) => item.display_name !== undefined);
       printTable([
-        ["Name", "Status", "Project", "Skills", "Description"],
+        ["Name", "Status", "Project", "Skills", "Description", ...(hasLabels ? ["Display name"] : [])],
         ...workers.map((item) => [
           item.name,
           item.status,
           item.project ?? "",
           item.default_skills.join(","),
-          item.description
+          item.description,
+          ...(hasLabels ? [item.display_name ?? ""] : [])
         ])
       ]);
     });

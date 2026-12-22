@@ -1,11 +1,11 @@
 # BriefOps File Format Contract
 
-BriefOps stores all user data under `.briefops/`. Version 1.0 treats these files as the durable local data contract.
+BriefOps 3 keeps the workspace schema at `1.0.0`. Logs, local memory and profile files remain under `.briefops/`. Existing entries need no migration.
 
 ## Workspace
 
 - `.briefops/config.yaml`
-  - `version`: workspace schema version. New 1.0 workspaces use `1.0.0`.
+  - `version`: workspace schema version. New workspaces use `1.0.0`.
   - `created_at`: ISO datetime.
   - `defaults.project`: optional default project name.
   - `defaults.worker`: optional default worker name.
@@ -14,6 +14,8 @@ BriefOps stores all user data under `.briefops/`. Version 1.0 treats these files
   - `memory_categories`: supported memory categories.
 
 ## Source Files
+
+Projects, skills and workers accept an optional Unicode `display_name` for local display. Keep using the canonical `name` for lookups and cross-references.
 
 - `.briefops/projects/<name>.project.md`
   - Markdown with YAML frontmatter.
@@ -34,6 +36,7 @@ BriefOps stores all user data under `.briefops/`. Version 1.0 treats these files
   - Shape: `items: MemoryItem[]`.
   - Stable item fields: `id`, `type`, `status`, `project`, `skill`, `content`, `source`, `created_at`, `tags`, `visibility`, `exportable`, `evidence`.
   - `evidence` is an optional array of path anchors with stable fields: `path`, `start_line`, `end_line`, `sha256`, `note`.
+  - Additional fields include `confidence`, `last_verified_at` and `supersedes`.
   - Supported statuses: `active`, `stale`, `deprecated`, `superseded`, `archived`.
   - Supported visibility values: `private`, `shared`, `public`.
 
@@ -46,7 +49,7 @@ BriefOps stores all user data under `.briefops/`. Version 1.0 treats these files
 - `.briefops/memory-proposals/*.memory-proposal.yaml`
   - Stable fields: `id`, `created_at`, `from_log`, `status`, `project`, `skill`, `worker`, `items`, `applied_at`, `rejected_at`.
   - Legacy `proposals` arrays remain readable and are normalized to `items`.
-  - Proposal entries use memory item fields plus `category` and `rationale`.
+  - Proposal entries include `category`, `rationale` and `origin`. Inferred suggestions start with `confidence: unverified`.
   - Proposal entries may carry `evidence` anchors copied from changed-file paths in the source work log.
 
 - `.briefops/patches/*.patch.yaml`
@@ -58,7 +61,7 @@ BriefOps stores all user data under `.briefops/`. Version 1.0 treats these files
 - `.briefops/codex/prompts/*.md`
 - `.briefops/briefs/*.md`
 
-Generated artifacts are reproducible outputs, not the canonical data store. Their command names, privacy behavior, and frontmatter metadata are stable in 1.0, but users should keep durable facts in source files, memory, logs, proposals, and patches.
+Keep durable facts in source files, memory, logs, proposals and patches. Generated artifacts can be rebuilt. Local `prime` output may show `lastResult` when `next_steps` is empty. The result comes from the latest matching log and leaves stored records unchanged.
 
 ## Harness Router Files
 

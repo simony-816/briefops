@@ -15,7 +15,7 @@ npm view briefops versions --json
 
 `npm audit --audit-level=moderate` is included in `npm run verify:release`. It contacts the npm registry and sends dependency/audit metadata, so run it only from an environment where that network disclosure is acceptable.
 
-Manual smoke test:
+Run the manual smoke test in a separate shell with the candidate CLI first on PATH. Return to the source repository before preparing tags.
 
 ```bash
 tmpdir="$(mktemp -d)"
@@ -36,9 +36,10 @@ briefops obs continuity --worker quant-reviewer --task "Start this task." --json
 briefops doctor --stability
 briefops doctor --security
 briefops doctor --security --fix-stale-locks
+briefops doctor --privacy --fix-gitignore
 briefops doctor --privacy
 briefops doctor --strict --json
-briefops harness route --task "Review work"
+briefops harness route --type code-review --compact
 briefops harness matrix
 briefops finish --worker quant-reviewer --project atlas-q --skill risk-review --task "Review work" --result "Found unresolved risk." --lesson "Check unresolved risk before finishing." --importance durable
 briefops finish --worker quant-reviewer --project atlas-q --skill risk-review --task "Review pending memory path" --result "Created review proposal." --decision "Use review mode only when a pending queue is explicitly desired." --memory-review
@@ -50,11 +51,11 @@ briefops memory prune --dry-run
 
 Confirm:
 
-- `briefops --version` matches `package.json`.
-- `docs/file-format.md`, `docs/compatibility.md`, and `docs/privacy-model.md` describe the 2.1.x public behavior and current workspace file contract.
+- `briefops --version`, `package.json`, and the bundled Codex plugin manifest all report the same version.
+- `docs/file-format.md`, `docs/compatibility.md`, and `docs/privacy-model.md` describe the 3.x public behavior and current workspace file contract.
 - The target package version is not already present in `npm view briefops versions --json`.
 - npm authentication has read-write access to the `briefops` package.
-- `briefops harness route` returns the workflow depth, artifacts, exit criteria, and final-response contract for the task.
+- `briefops harness route --type code-review --json` returns the workflow depth, artifacts, exit criteria, and final-response contract for the task. Text alone returns `needs-intent` with a null route.
 - `briefops obs continuity` reports compression, continuity, queues, and memory hygiene counts without dumping private memory.
 - Harness exports are routers, not memory dumps.
 - `shared-only` exports omit private memory, local project file details, raw work logs, open risks, local next steps, private worker history, and private metadata counts.
@@ -69,16 +70,12 @@ Confirm:
 - Explicit output paths do not overwrite without `--force`.
 - Generated Codex plugin files do not overwrite local changes without `--force`.
 - `.briefops/` is ignored or intentionally curated.
-- `npm pack --dry-run` includes docs, examples, plugins, dist, README, LICENSE, SECURITY, CONTRIBUTING, CODE_OF_CONDUCT, and CHANGELOG.
+- `npm pack --dry-run` includes assets/readme, docs, examples, plugins, dist, README, LICENSE, SECURITY, CONTRIBUTING, CODE_OF_CONDUCT, and CHANGELOG.
 
-Publish:
+## Prepare the exact artifact
 
-```bash
-git status --short --branch
-git tag v<version>
-git push origin HEAD
-git push origin v<version>
-npm view briefops versions --json
-npm publish
-npm view briefops version
-```
+Run `npm pack` from the verified source tree. Install the resulting tarball in a clean directory. Check the installed CLI and plugin versions, run the smoke test above, then run `npm publish ./briefops-3.0.0.tgz --dry-run` from the artifact directory. Record the SHA-256 digest.
+
+## Maintainer publication
+
+Confirm the remote, release commit and tag, check registry access and recheck the version immediately before publishing. Attach the tested tarball and its checksum to the corresponding GitHub release. Publish the same tarball to npm using the intended distribution tag. Check the resulting registry version and integrity against the local package.

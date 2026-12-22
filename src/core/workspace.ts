@@ -1,4 +1,5 @@
-import { promises as fs } from "node:fs";
+import path from "node:path";
+import { inspectManagedPath } from "./managedPath.js";
 import { workspaceSchemaVersion } from "./compatibility.js";
 import { BriefOpsError } from "./errors.js";
 import { memoryCategories, workspacePaths } from "./paths.js";
@@ -178,7 +179,7 @@ export async function initWorkspace(cwd = process.cwd()): Promise<InitResult> {
   const created: string[] = [];
   const existing: string[] = [];
 
-  for (const dirPath of [
+  const directories = [
     paths.root,
     paths.skills,
     paths.projects,
@@ -195,16 +196,10 @@ export async function initWorkspace(cwd = process.cwd()): Promise<InitResult> {
     paths.evalResults,
     paths.patches,
     paths.templates
-  ]) {
-    if (await pathExists(dirPath)) {
-      existing.push(dirPath);
-    } else {
-      await ensureDirectory(dirPath);
-      created.push(dirPath);
-    }
-  }
+  ];
 
-  const configCreated = await writeFileIfAbsent(
+  const defaults = new Map<string, string>();
+  defaults.set(
     paths.config,
     [
       `version: ${workspaceSchemaVersion}`,
@@ -218,26 +213,38 @@ export async function initWorkspace(cwd = process.cwd()): Promise<InitResult> {
       ""
     ].join("\n")
   );
-  (configCreated ? created : existing).push(paths.config);
-
   for (const category of memoryCategories) {
-    const filePath = `${paths.memory}/${category}.yaml`;
-    const fileCreated = await writeFileIfAbsent(filePath, "items: []\n");
+    defaults.set(path.join(paths.memory, `${category}.yaml`), "items: []\n");
+  }
+  for (const [filename, template] of Object.entries(defaultBriefTemplates)) {
+    defaults.set(path.join(paths.templates, filename), template);
+  }
+  for (const [filename, prompt] of Object.entries(defaultCodexPrompts)) {
+    defaults.set(path.join(paths.codexPrompts, filename), prompt);
+  }
+
+  // Check the entire initialization plan before creating its first entry.
+  for (const dir of [...directories, path.join(paths.root, ".locks")]) {
+    await inspectManagedPath(dir, "directory");
+  }
+  for (const file of defaults.keys()) {
+    await inspectManagedPath(file, "file");
+  }
+
+  for (const dirPath of directories) {
+    if (await pathExists(dirPath)) {
+      existing.push(dirPath);
+    } else {
+      await ensureDirectory(dirPath);
+      created.push(dirPath);
+    }
+  }
+
+  for (const [filePath, content] of defaults) {
+    const fileCreated = await writeFileIfAbsent(filePath, content);
     (fileCreated ? created : existing).push(filePath);
   }
 
-  for (const [filename, template] of Object.entries(defaultBriefTemplates)) {
-    const filePath = `${paths.templates}/${filename}`;
-    const templateCreated = await writeFileIfAbsent(filePath, template);
-    (templateCreated ? created : existing).push(filePath);
-  }
-
-  for (const [filename, template] of Object.entries(defaultCodexPrompts)) {
-    const filePath = `${paths.codexPrompts}/${filename}`;
-    const promptCreated = await writeFileIfAbsent(filePath, template);
-    (promptCreated ? created : existing).push(filePath);
-  }
-
-  await fs.access(paths.root);
+  await requireWorkspace(cwd);
   return { root: paths.root, created, existing };
 }

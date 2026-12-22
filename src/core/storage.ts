@@ -1,11 +1,14 @@
-import { promises as fs } from "node:fs";
+import { constants, promises as fs } from "node:fs";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import YAML from "yaml";
 import { z } from "zod";
 import { BriefOpsError } from "./errors.js";
+import { inspectManagedPath, privateDirectoryMode, privateFileMode } from "./managedPath.js";
 
 export async function pathExists(filePath: string): Promise<boolean> {
+  const target = await inspectManagedPath(filePath);
+  if (target.managed) return Boolean(target.stat);
   try {
     await fs.access(filePath);
     return true;
@@ -15,7 +18,10 @@ export async function pathExists(filePath: string): Promise<boolean> {
 }
 
 export async function ensureDirectory(dirPath: string): Promise<void> {
-  await fs.mkdir(dirPath, { recursive: true });
+  const target = await inspectManagedPath(dirPath, "directory");
+  if (target.managed && target.stat) return;
+  await fs.mkdir(dirPath, { recursive: true, mode: target.managed ? privateDirectoryMode : undefined });
+  if (target.managed) await inspectManagedPath(dirPath, "directory");
 }
 
 export async function writeFileIfAbsent(filePath: string, content: string): Promise<boolean> {
@@ -24,8 +30,18 @@ export async function writeFileIfAbsent(filePath: string, content: string): Prom
   }
 
   await ensureDirectory(path.dirname(filePath));
-  await fs.writeFile(filePath, content, "utf8");
-  return true;
+  const target = await inspectManagedPath(filePath, "file");
+  try {
+    await fs.writeFile(filePath, content, {
+      flag: "wx",
+      mode: target.managed ? privateFileMode : undefined
+    });
+    return true;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    await inspectManagedPath(filePath, "file");
+    return false;
+  }
 }
 
 export async function writeTextFile(
@@ -37,21 +53,28 @@ export async function writeTextFile(
     throw new BriefOpsError(`File already exists: ${filePath}`);
   }
 
-  await ensureDirectory(path.dirname(filePath));
   await writeTextFileAtomic(filePath, content);
 }
 
 export async function writeTextFileAtomic(filePath: string, content: string): Promise<void> {
+  const target = await inspectManagedPath(filePath, "file");
   await ensureDirectory(path.dirname(filePath));
   const tempPath = path.join(
     path.dirname(filePath),
     `.tmp-${path.basename(filePath)}-${process.pid}-${randomBytes(4).toString("hex")}`
   );
 
+  const handle = await fs.open(tempPath, "wx", target.managed ? privateFileMode : undefined);
   try {
-    await fs.writeFile(tempPath, content, "utf8");
+    try {
+      await handle.writeFile(content, "utf8");
+    } finally {
+      await handle.close();
+    }
+    await inspectManagedPath(filePath, "file");
     await fs.rename(tempPath, filePath);
   } catch (error) {
+    await inspectManagedPath(tempPath, "file");
     await fs.unlink(tempPath).catch(() => undefined);
     throw error;
   }
@@ -59,7 +82,14 @@ export async function writeTextFileAtomic(filePath: string, content: string): Pr
 
 export async function readTextFile(filePath: string): Promise<string> {
   try {
-    return await fs.readFile(filePath, "utf8");
+    const target = await inspectManagedPath(filePath, "file");
+    if (!target.managed) return await fs.readFile(filePath, "utf8");
+    const handle = await fs.open(filePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      return await handle.readFile("utf8");
+    } finally {
+      await handle.close();
+    }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
       throw new BriefOpsError(`File not found: ${filePath}`);

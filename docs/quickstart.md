@@ -5,7 +5,7 @@
 For normal use:
 
 ```bash
-npm install -g briefops
+npm install -g briefops@3
 briefops --version
 ```
 
@@ -17,7 +17,19 @@ npm run build
 npm test
 ```
 
-## Codex First Context Path
+## Start a new workspace
+
+In a new directory, create an active worker and save your first result.
+
+```bash
+briefops bootstrap --quick
+briefops finish --task "Check retries" --result "Retries passed. Refunds remain open."
+briefops prime --format json --mode plan
+```
+
+Look for project `local`, worker `default`, the recorded `lastResult` and an empty `nextSteps` list. Add `--next-step` to a later `finish` when you have a specific follow-up. For an existing workspace, run `briefops worker list` and choose your worker. See the [migration guide](compatibility.md) when upgrading from 2.x.
+
+## Custom Codex setup
 
 Start a fresh thread with the BriefOps environment gate:
 
@@ -25,7 +37,7 @@ Start a fresh thread with the BriefOps environment gate:
 command -v briefops >/dev/null 2>&1
 ```
 
-If `briefops` is not on `PATH`, stop and report `Status: setup-required`. Do not continue by silently skipping BriefOps; install with `npm install -g briefops`, use `npx briefops@latest`, or explicitly continue from an already supplied Brief/Spec/Plan.
+If `briefops` is missing from `PATH`, report `Status: setup-required` and follow the installation steps above. For a custom profile, start in a separate directory and run the following commands.
 
 ```bash
 briefops bootstrap
@@ -33,7 +45,7 @@ briefops skill create risk-review --description "Review risk and governance."
 briefops project create atlas-q --description "Rule-based quantitative system."
 briefops worker create quant-reviewer --project atlas-q --skills "risk-review" --style "skeptical,verify before completion"
 briefops worker use quant-reviewer
-briefops export all --worker quant-reviewer --force
+briefops export all --worker quant-reviewer --dry-run
 briefops memory add --type lessons --project atlas-q --skill risk-review --content "Always verify turnover warning threshold."
 briefops prime --task "Continue rebalance review" --format codex --max-tokens 800
 ```
@@ -42,7 +54,7 @@ briefops prime --task "Continue rebalance review" --format codex --max-tokens 80
 
 `briefops codex plugin install` is still available as the manual local plugin path. It is deterministic, does not publish to a marketplace, and does not write to global Codex folders by default.
 
-`briefops export all` writes router files for Codex, Claude Code, and Cursor. These files point harnesses at BriefOps commands and do not copy `.briefops` memory, logs, handoffs, or worker summaries.
+`briefops export all --dry-run` lists the target files without writing. Review them before exporting instructions for Codex, Claude Code, and Cursor. These files point harnesses at BriefOps commands and do not copy `.briefops` memory, logs, handoffs, or worker summaries.
 
 ## Persistent Worker Path
 
@@ -53,7 +65,7 @@ briefops finish --project atlas-q --skill risk-review --worker quant-reviewer --
 briefops continue --worker quant-reviewer --task "Continue rebalance review" --pack
 ```
 
-`finish` applies durable memory locally by default and keeps the proposal file as an audit trail. Use `--memory-review` only when you explicitly want a pending local queue.
+`finish` applies explicit durable fields locally by default and keeps the proposal file as an audit trail. Inferred suggestions require review or explicit opt-in. Use `--memory-review` only when you explicitly want a pending local queue.
 
 For small or exploratory work, keep durable memory clean:
 

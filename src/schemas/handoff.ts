@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { codexModes } from "../core/modelContract.js";
+import { actions } from "../core/routePolicy.js";
 
 export const handoffSchema = z.object({
   id: z.string().min(1),
@@ -6,6 +8,9 @@ export const handoffSchema = z.object({
   project: z.string().optional(),
   worker: z.string().optional(),
   task: z.string().optional(),
+  mode: z.enum(codexModes).optional(),
+  deny: z.array(z.enum(actions)).optional(),
+  export_policy: z.enum(["local-private", "shared-only"]).optional(),
   adapter: z.string().default("generic"),
   budget: z.number().int().positive(),
   total_tokens: z.number().int().nonnegative(),

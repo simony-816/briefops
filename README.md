@@ -35,20 +35,27 @@ flowchart LR
 
 ## Start Here
 
+The CLI supports Node.js 20 and newer. To build from source on the Node.js 20 line, use 20.19.0 or newer.
+
+Install BriefOps and try a handoff in an empty directory. If you use version 2, review [the migration guide](docs/compatibility.md) before upgrading.
+
 ```bash
-npm install -g briefops
-briefops bootstrap
-
-# Before a fresh coding thread
-briefops prime --task "Review this PR for risk policy violations." --format codex --max-tokens 800
-
-# When the task is done
-briefops finish --task "Review this PR." --result "Completed review." \
-  --next-step "Continue the unresolved checks."
-
-# Carry the same worker into the next thread
-briefops continue --worker <worker> --task "Continue the unresolved checks." --pack
+npm install -g briefops@3
+briefops --version
+(
+  set -e
+  work=$(mktemp -d)
+  cd "$work"
+  pwd
+  briefops bootstrap --quick
+  briefops finish --task "Review retries" --result "Deduplication verified. Refunds remain open."
+  briefops prime --format json --mode plan
+)
 ```
+
+The example leaves a temporary workspace for inspection. The final command shows `lastResult` with an empty `nextSteps` list. Add `--next-step "Check refunds"` to a later `finish` to set an explicit action.
+
+`bootstrap --quick` creates project `local`, worker `default` and skill `general`, then selects the worker. It writes no example work logs. An existing `AGENTS.md` is preserved by default. Repeating the command with the same active profile preserves local edits. A partial or different setup stops the command, even with `--force`. Use plain `bootstrap` for custom setups and integration updates.
 
 New to the workflow? Follow the [5-minute Codex quickstart](#5-minute-codex-quickstart). For the underlying model, see [the concept guide](docs/concept.md).
 
@@ -88,9 +95,9 @@ Everything important lives in local files under `.briefops/`.
 
 BriefOps can generate Codex skill-plugin assets, but the plugin calls the local CLI and local `.briefops/` workspace. No hosted service or required marketplace is involved.
 
-## Release Status
+## Upgrading to BriefOps 3.0.0
 
-BriefOps 2.2.0 is the current npm-ready release for developers who want a local-first memory and context ledger for AI coding agents. It packages the 2.1 Master Harness routing, continuity observability, strict release-readiness checks, evidence anchors, workspace-lock hardening, the fresh-thread environment gate that treats missing local CLI setup as `Status: setup-required`, runtime readiness checks for local plugin and prompt drift, and evaluation failures that exit nonzero.
+Workflow selection now requires an explicit `--type`. Check the [migration guide](docs/compatibility.md) before updating callers that supply only `--task`. Match the CLI and bundled Codex plugin versions. Existing workspaces keep schema `1.0.0` and need no data migration.
 
 The public CLI behavior and workspace file-format policy are documented in `docs/compatibility.md` and `docs/file-format.md`. The core safety principles are stable:
 
@@ -125,7 +132,7 @@ BriefOps helps AI coding threads carry context across issue triage, pull request
 From npm:
 
 ```bash
-npm install -g briefops
+npm install -g briefops@3
 briefops --version
 ```
 
@@ -160,7 +167,7 @@ BriefOps is a first-context gate for repos that opt into it. At the start of a f
 command -v briefops >/dev/null 2>&1
 ```
 
-If `briefops` is not on `PATH`, stop and report `Status: setup-required`. Do not continue by silently skipping BriefOps; install with `npm install -g briefops`, use `npx briefops@latest`, or explicitly continue from an already supplied Brief/Spec/Plan.
+If `briefops` is not on `PATH`, stop and report `Status: setup-required`. Do not continue by silently skipping BriefOps. Verify the CLI version matches the bundled plugin.
 
 ### 1. Initialize
 
@@ -257,11 +264,21 @@ briefops finish \
   --commands "npm test,npm run build"
 ```
 
-`finish` always writes a work log when `--task` and `--result` are valid. If the log has no durable memory candidates, `finish` warns and still prints the next `briefops continue` command.
+`finish` saves a work log even when there are no durable memory candidates. The local output confirms the saved scope. Without `--worker`, both `finish` and `prime` use the selected active worker or, when no default is configured, the sole active worker. A stale selection or a conflicting project blocks automatic selection. In that case `finish` saves a log without a worker and prints a warning. Pass both `--project` and `--worker` to target another project. Existing logs are left untouched. Use `briefops log add` for direct logging without automatic worker selection.
+
+In a local brief, if the latest matching entry has no nonblank next step, `prime` returns the last result as evidence. It grants no permissions and leaves the next steps empty. In this case the suggested command from `finish` uses `prime --mode plan` unless you supply `--continue-task`. For a known next action, use `--next-step` when you finish.
+
+In JSON, look for `lastResult`. If the full result exceeds the budget, look up the exact `logId` with `briefops log show <logId>`. The optional `lastResultOmitted` flag is included when space permits. Shared-only output excludes these log fields and the identities of automatically selected workers. Naming a worker explicitly in `prime` can include its canonical project ID.
+
+For a matching project and worker, the newest work log is the authoritative
+snapshot of current open risks and next steps. Include every item that remains
+open when calling `finish`. Older logs stay available as audit history, but
+their resolved risks are not reintroduced into `prime`, `inbox`, continuity
+health, or handoffs.
 
 ### 8. Local Memory Is Applied
 
-`finish` applies durable memory candidates into `.briefops/memory/` by default and keeps the proposal file as an audit trail. The output reports how many memory items were created or skipped as duplicates.
+`finish` applies explicit lessons, decisions, incidents and open risks to `.briefops/memory/` by default and keeps the proposal file as an audit trail. Inferred suggestions require review or explicit opt-in. The output reports how many memory items were created or skipped as duplicates.
 
 Use review mode only when you explicitly want a pending local queue:
 
@@ -294,8 +311,11 @@ Use shared-only output when context may leave the local terminal or local Codex 
 
 ```bash
 briefops prime --task "Continue unresolved checks." --format codex --export-policy shared-only
+briefops continue --worker quant-reviewer --task "Continue unresolved checks." --pack --export-policy shared-only
 briefops pack resume --worker quant-reviewer --task "Continue unresolved checks." --export-policy shared-only
 ```
+
+When using `continue --export-policy shared-only`, BriefOps skips the local worker summary and private review queue. Project and worker names and your supplied task and completion promise are included. Review these fields before sharing. Existing saved files retain their original contents.
 
 `shared-only` includes only memory items where `visibility: shared` and `exportable: true`.
 
@@ -322,19 +342,24 @@ They do not copy `.briefops` memory, raw logs, private decisions, incidents, han
 
 ## Master Harness Routing
 
-Use the Master Harness router when Codex should decide the smallest sufficient workflow before implementation:
+The agent that is already reading the user's request picks a workflow ID in the same turn. BriefOps resolves that ID and applies explicit restrictions. This path uses no language list, translation service, extra model call or network connection.
 
 ```bash
-briefops harness route --task "Fix the failing dashboard layout test."
-briefops harness route --task "Build the release readiness flow." --type large-feature
 briefops harness matrix
+briefops harness route --type code-review --compact
+briefops harness route --type large-feature --mode execute --deny publish,deploy --json
+briefops prime --format json --type test-repair --strict-budget --max-tokens 800
 ```
 
-The router classifies work across bug fixes, features, refactors, dependency upgrades, UI changes, test repairs, incidents, documentation, architecture decisions, research, code review, and release preparation. It returns the required specification, planning, goal ledger, findings, verification, memory update, artifacts, exit criteria, and final response contract.
+Use the last command in an initialized workspace to get the workflow, current log ID, open risks, next steps and selected memory in one call. Pass `--task` with a short query for retrieval when useful. Its wording never authorizes actions. In shell integrations, pass each argument separately without evaluating user text.
 
-In 2.1.x this is a routing contract, not a forced process engine. Tiny fixes can stay light; release, incident, UI, and larger feature work can require evidence, findings, and handoff discipline.
+- **Migration from 2.x.** With only `--task`, the router now returns `status=needs-intent` and `route=null`. Send a canonical `--type` from `harness matrix`. In full JSON, check for `status=routed` before accessing the route. Compact output reports `taskType` instead of a route object. Text alone no longer selects a workflow.
+- **Constraints.** A non-ready `--state` (unknown, blocked, conflict or stale) holds the workflow. `--mode plan`, a denied write, a code review or exploratory research yields a read-only plan. Pass any required subset of `--deny write,publish,deploy,share` and keep the effective policy on follow-up commands. A route grants no authority. These instructions bind the receiving agent's work and are not a process sandbox. Generating a requested local handoff still creates local files.
+- **Privacy.** `--compact` avoids echoing the task. Full routing JSON echoes any supplied task text. For shared context explicitly select `--export-policy shared-only` and review the request itself before sharing. Keep the current project and worker IDs when switching languages.
+- **Output budget.** `prime --format json --strict-budget` uses a conservative UTF-8 byte ceiling including the newline, suitable for byte-level tokenizers. It omits optional whole memory records first. If mandatory context cannot fit, it exits nonzero with `budget_exceeded` and no partial JSON. This is not a model usage counter. Other formats use estimates.
+- **Names and retrieval.** Project, worker and skill creation support `--display-name` for Unicode local labels while retaining stable ASCII IDs. NFC-normalized search, token overlap and bounded word fragments improve local matching. Cross-language continuity relies on stable scope and evidence IDs. Unrelated translations are not matched by meaning.
 
-See `docs/master-harness.md` for the Codex-compatible BriefOps Master Harness architecture and MVP plan.
+See [the workflow contract](docs/master-harness.md) for the verification and evidence rules.
 
 ## Context Minimalism
 
@@ -390,7 +415,7 @@ BriefOps is local-first, but `.briefops/` may contain private logs and memory. K
 
 `doctor --stability` checks local workspace integrity, schema validity, duplicate memory ids, broken references, managed-path symlinks, and orphaned review artifacts. It keeps diagnostics bounded and does not add detailed doctor output to `prime`, handoff, resume, or pack context.
 
-`doctor --strict` aggregates stability, security, privacy, and memory hygiene checks. Warnings keep `releaseReady` false in JSON output, which makes the command useful as a pre-release gate.
+`doctor --strict` aggregates stability, security, privacy, memory hygiene and runtime checks. Warnings keep `releaseReady` false in JSON output, which makes the command useful as a pre-release gate.
 
 ## Pre-Publish Readiness
 
@@ -423,7 +448,7 @@ BriefOps works best as a local memory ledger beside stronger harnesses such as C
 
 `finish` records what happened.
 
-It writes a work log, applies durable directory-local memory when the log contains useful candidates, keeps a proposal audit file, can propose a skill patch, can refresh the worker summary, and prints the next `briefops continue` command.
+It writes a work log and can update local memory, propose a skill patch or refresh a worker summary. The next command depends on the saved scope and the next step. A scoped result with no follow-up task prompts a read-only review.
 
 Recent work logs are available to the next local handoff immediately. Durable memory is the long-lived layer: lessons, decisions, incidents, and reusable rules are promoted locally by default unless `--memory-review` is used.
 
@@ -580,7 +605,7 @@ briefops memory show <memory-id>
 briefops memory update-status <memory-id> --status archived
 ```
 
-Promote useful work-log items through a proposal. `briefops finish` does this automatically by default; these commands are for manual or review-mode flows:
+Use explicit `--lesson`, `--decision`, `--incident` or `--open-risk` fields for durable memory in any language. `finish` applies explicit fields locally by default. Free-text suggestions require review or explicit opt-in. Use `--no-memory-proposal` for a log only.
 
 ```bash
 briefops memory propose-from-log latest
@@ -772,8 +797,12 @@ Because `.briefops/` is local/private, Codex does not automatically see it. Prov
 ## Command Reference
 
 ```bash
+briefops bootstrap --quick
 briefops bootstrap
 briefops init
+briefops prime --format json --mode plan
+briefops harness matrix
+briefops harness route --type code-review --compact
 briefops doctor
 briefops doctor --stability
 briefops doctor --privacy
@@ -829,7 +858,7 @@ briefops codex mission --worker <worker> --task "<task>" --mode loop --save
 briefops codex plan --project <project> --idea "<what to build>" --save
 briefops codex resume --worker <worker> --task "<task>" --from-handoff <id|latest> --mode loop --save
 
-briefops log add
+briefops log add --task "<task>" --result "<result>"
 briefops log list
 briefops log show <id|latest>
 

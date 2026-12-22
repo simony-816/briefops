@@ -90,6 +90,46 @@ describe("prime context", () => {
     });
   });
 
+  it("treats the latest work log as the current risk and next-step snapshot", async () => {
+    await withTempDir(async (dir) => {
+      await seedPrimeWorkspace(dir);
+      await setDefaultWorker({ cwd: dir, worker: "quant-reviewer" });
+      await addWorkLog({
+        cwd: dir,
+        project: "atlas-q",
+        skill: "risk-review",
+        worker: "quant-reviewer",
+        task: "Attempt deployment",
+        result: "Deployment was blocked pending approval.",
+        openRisks: ["Trading remains disabled stale sentinel."],
+        nextSteps: ["Obtain approval stale sentinel."]
+      });
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      await addWorkLog({
+        cwd: dir,
+        project: "atlas-q",
+        skill: "risk-review",
+        worker: "quant-reviewer",
+        task: "Complete deployment",
+        result: "Deployment completed after approval.",
+        openRisks: ["First scheduled run still needs observation."],
+        nextSteps: ["Observe the first scheduled run."]
+      });
+
+      const result = await primeContext({
+        cwd: dir,
+        task: "Check the deployed runtime.",
+        maxTokens: 1200,
+        format: "codex"
+      });
+
+      expect(result.content).toContain("First scheduled run still needs observation.");
+      expect(result.content).toContain("Observe the first scheduled run.");
+      expect(result.content).not.toContain("Trading remains disabled stale sentinel.");
+      expect(result.content).not.toContain("Obtain approval stale sentinel.");
+    });
+  });
+
   it("adds Codex-specific operating guidance only for codex format", async () => {
     await withTempDir(async (dir) => {
       await seedPrimeWorkspace(dir);

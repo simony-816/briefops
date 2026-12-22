@@ -7,7 +7,7 @@ import {
   showSavedHandoff
 } from "../core/handoff.js";
 import { normalizeExportPolicy } from "../core/exportPolicy.js";
-import { parsePositiveInt, printTable } from "./shared.js";
+import { collectRepeated, parsePositiveInt, printTable } from "./shared.js";
 
 export function registerHandoffCommands(program: Command): void {
   const handoff = program
@@ -25,10 +25,14 @@ export function registerHandoffCommands(program: Command): void {
     .option("--save", "Save to .briefops/handoffs.")
     .option("--output <path>", "Write the handoff to a specific path.")
     .option("--force", "Overwrite an existing explicit output file.")
+    .option("--mode <mode>", "loop|execute|plan")
+    .option("--deny <actions>", "Deny write, publish, deploy or share for the receiving agent. Repeat or comma-separate.", collectRepeated)
     .action(async (options: Record<string, unknown>) => {
       const result = await generateHandoff({
         project: options.project as string | undefined,
         worker: options.worker as string | undefined,
+        mode: options.mode as string | undefined,
+        deny: options.deny as string[] | undefined,
         task: options.task as string | undefined,
         budget: options.budget as number,
         exportPolicy: normalizeExportPolicy(options.exportPolicy as string | undefined),

@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { BriefOpsError } from "./errors.js";
+import { inspectManagedPath, privateFileMode } from "./managedPath.js";
 import { normalizeName, workspacePaths } from "./paths.js";
 import { ensureDirectory, pathExists, readTextFile } from "./storage.js";
 import { requireWorkspace } from "./workspace.js";
@@ -47,14 +48,17 @@ export async function isStaleLockFile(filePath: string, staleMs: number): Promis
     // removed while still active.
   }
 
+  const target = await inspectManagedPath(filePath, "file");
+  const stat = target.managed ? target.stat : await fs.lstat(filePath);
+  return Boolean(stat && Date.now() - stat.mtimeMs > staleMs);
+}
+
+async function removeLock(filePath: string): Promise<void> {
+  await inspectManagedPath(filePath, "file");
   try {
-    const stat = await fs.stat(filePath);
-    return Date.now() - stat.mtimeMs > staleMs;
+    await fs.unlink(filePath);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return false;
-    }
-    return true;
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
 }
 
@@ -66,24 +70,28 @@ async function acquireLock(options: Required<WorkspaceLockOptions>): Promise<str
 
   while (true) {
     try {
-      const handle = await fs.open(filePath, "wx");
-      await handle.writeFile(
-        [
-          `name: ${normalizeName(options.name)}`,
-          `pid: ${process.pid}`,
-          `created_at: ${new Date().toISOString()}`,
-          ""
-        ].join("\n"),
-        "utf8"
-      );
-      await handle.close();
+      await inspectManagedPath(filePath, "file");
+      const handle = await fs.open(filePath, "wx", privateFileMode);
+      try {
+        await handle.writeFile(
+          [
+            `name: ${normalizeName(options.name)}`,
+            `pid: ${process.pid}`,
+            `created_at: ${new Date().toISOString()}`,
+            ""
+          ].join("\n"),
+          "utf8"
+        );
+      } finally {
+        await handle.close();
+      }
       return filePath;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
         throw error;
       }
       if (await isStaleLockFile(filePath, options.staleMs)) {
-        await fs.unlink(filePath).catch(() => undefined);
+        await removeLock(filePath);
         continue;
       }
       if (Date.now() - start >= options.timeoutMs) {
@@ -111,7 +119,7 @@ export async function withWorkspaceLock<T>(
   try {
     return await callback();
   } finally {
-    await fs.unlink(lockFile).catch(() => undefined);
+    await removeLock(lockFile);
   }
 }
 
@@ -131,7 +139,7 @@ export async function cleanStaleLocks(options: {
   for (const entry of entries.filter((item) => item.endsWith(".lock"))) {
     const filePath = path.join(dirPath, entry);
     if (await isStaleLockFile(filePath, options.staleMs ?? defaultStaleMs)) {
-      await fs.unlink(filePath).catch(() => undefined);
+      await removeLock(filePath);
       removed.push(filePath);
     }
   }

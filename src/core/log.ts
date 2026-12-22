@@ -1,3 +1,4 @@
+import { readLogsOnce } from "./resumeReads.js";
 import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { formatDateStamp, normalizeName, slugForFilename, workspacePaths } from "./paths.js";
@@ -31,6 +32,30 @@ export type ListWorkLogFilters = {
   worker?: string;
   limit?: number;
 };
+
+export type CurrentWorkLogContinuity = {
+  openRisks: string[];
+  nextSteps: string[];
+};
+
+/**
+ * Work logs are an immutable audit trail, but their continuity fields are a
+ * snapshot rather than an append-only queue. `listWorkLogs` returns newest
+ * first, so only the latest matching log can describe what is still open now.
+ */
+export function currentWorkLogContinuity(logs: WorkLog[]): CurrentWorkLogContinuity {
+  const current = logs[0];
+  return {
+    openRisks: current ? [...current.open_risks] : [],
+    nextSteps: current ? current.next_steps.filter(step => step.trim()) : []
+  };
+}
+
+// Project history for a resume without changing the cached source records.
+// Strip old instructions before relevance scoring can reorder the logs.
+export function logsForResume(logs: WorkLog[]): WorkLog[] {
+  return logs.map((log, index) => index === 0 ? log : { ...log, open_risks: [], next_steps: [] });
+}
 
 export async function addWorkLog(options: AddWorkLogOptions): Promise<{ path: string; log: WorkLog }> {
   const cwd = options.cwd ?? process.cwd();
@@ -76,24 +101,29 @@ export async function listWorkLogs(filters: ListWorkLogFilters = {}): Promise<Wo
   const skill = filters.skill ? normalizeName(filters.skill) : undefined;
   const worker = filters.worker ? normalizeName(filters.worker) : undefined;
   const limit = filters.limit ?? 20;
-  const files = await listFilesBySuffix(workspacePaths(cwd).logs, ".yaml");
-  const logs = await Promise.all(
-    files.map(async (filePath) => {
-      const raw = await readTextFile(filePath);
-      const parsed = YAML.parse(raw);
-      const result = workLogSchema.safeParse(parsed);
-      if (!result.success) {
-        throw new BriefOpsError(`Invalid work log ${filePath}: ${result.error.message}`);
-      }
-      return result.data;
-    })
-  );
+  const dir = workspacePaths(cwd).logs;
+  const logs = await readLogsOnce(dir, async () => {
+    const files = await listFilesBySuffix(dir, ".yaml");
+    const entries: WorkLog[] = [];
+    // Bound simultaneous file handles and keep stable ordering on equal dates.
+    const batchSize = 32;
+    for (let i = 0; i < files.length; i += batchSize) {
+      const batch = await Promise.all(files.slice(i, i + batchSize).map(async (filePath) => {
+        const result = workLogSchema.safeParse(YAML.parse(await readTextFile(filePath)));
+        if (!result.success) {
+          throw new BriefOpsError(`Invalid work log ${filePath}: ${result.error.message}`);
+        }
+        return result.data;
+      }));
+      entries.push(...batch);
+    }
+    return entries.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  });
 
   return logs
     .filter((log) => (project ? log.project === project : true))
     .filter((log) => (skill ? log.skill === skill : true))
     .filter((log) => (worker ? log.worker === worker : true))
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .slice(0, limit);
 }
 
