@@ -125,7 +125,7 @@ Paste the generated mission prompt into Codex.
 
 ### 7. Finish The Task
 
-When Codex finishes, record what happened:
+For a private one-sentence handoff, run `briefops finish "What changed"` and then `briefops prime`. The optional `--next-step` appears alongside the result. Optional durable fields create a review draft. This form requires a usable profile and always suggests a read-only review. For a detailed log with its own task title, use the example below.
 
 ```bash
 briefops finish \
@@ -141,9 +141,9 @@ briefops finish \
   --commands "npm test,npm run build"
 ```
 
-`finish` saves a work log even when there are no durable memory candidates. The local output confirms the saved scope. Without `--worker`, both `finish` and `prime` use the selected active worker or, when no default is configured, the sole active worker. A stale selection or a conflicting project blocks automatic selection. In that case `finish` saves a log without a worker and prints a warning. Pass both `--project` and `--worker` to target another project. Existing logs are left untouched. Use `briefops log add` for direct logging without automatic worker selection.
+The detailed form saves a work log even when there are no durable memory candidates. The local output confirms the saved scope. Without `--worker`, both `finish` and `prime` use the selected active worker or, when no default is configured, the sole active worker. A stale selection or a conflicting project blocks automatic selection. In that case `finish` saves a log without a worker and prints a warning. Pass both `--project` and `--worker` to target another project. Existing logs are left untouched. Use `briefops log add` for direct logging without automatic worker selection.
 
-In a local brief, if the latest matching entry has no nonblank next step, `prime` returns the last result as evidence. It grants no permissions and leaves the next steps empty. For local-private output, `finish` suggests `prime --mode plan` unless you supply `--continue-task`. With `shared-only`, pass `--mode plan` explicitly for a read-only follow-up. For a known next action, use `--next-step` when you finish.
+In a local brief, if the latest matching entry has no nonblank next step, `prime` returns the last result as evidence. It grants no permissions and leaves the next steps empty. For detailed local output, `finish` suggests a plan when neither `--next-step` nor `--continue-task` supplies an action. For `shared-only`, only an explicit public `--continue-task` can replace the read-only recommendation. Private next steps stay hidden.
 
 In JSON, look for `lastResult`. If the full result exceeds the budget, look up the exact `logId` with `briefops log show <logId>`. The optional `lastResultOmitted` flag is included when space permits. Shared-only output excludes these log fields and the identities of automatically selected workers. Naming a worker explicitly in `prime` can include its canonical project ID.
 
@@ -153,7 +153,7 @@ open when calling `finish`. Older logs stay available as audit history. When wor
 
 ### 8. Local Memory Is Applied
 
-`finish` applies explicit lessons, decisions, incidents and open risks to `.briefops/memory/` by default and keeps the proposal file as an audit trail. Inferred suggestions require review or explicit opt-in. The output reports how many memory items were created or skipped as duplicates.
+Detailed `finish --task ... --result ...` commands apply explicit lessons, decisions, incidents and open risks to `.briefops/memory/` by default and keep the proposal file as an audit trail. Inferred suggestions require review or explicit opt-in. The output reports how many memory items were created or skipped as duplicates.
 
 Use review mode only when you explicitly want a pending local queue:
 
@@ -325,7 +325,7 @@ See [tool integrations](integrations/harnesses.md) for optional instruction file
 
 It writes a work log and can update local memory, propose a skill patch or refresh a worker summary. The next command depends on the saved scope and the next step. For local-private output, a scoped result with no follow-up task prompts a read-only review.
 
-Recent work logs are available to the next local handoff immediately. Durable memory is the long-lived layer: lessons, decisions, incidents, and reusable rules are promoted locally by default unless `--memory-review` is used.
+Recent work logs are available to the next local handoff immediately. The detailed form promotes explicit lessons, decisions, incidents and risks locally by default unless `--memory-review` is used. The one-sentence form keeps those fields pending for review.
 
 `continue` prepares the same worker for a fresh thread.
 
@@ -382,7 +382,7 @@ BriefOps does not add cloud sync or encryption.
 
 ## Local Memory Queue And Skill Patches
 
-`briefops finish` applies durable memory locally by default. Inferred suggestions and explicit review mode can leave pending proposals. Use `--apply-inferred-memory` only when you intend to apply unverified suggestions.
+The detailed `briefops finish --task ... --result ...` form applies explicit memory locally by default. Inferred suggestions and explicit review mode can leave pending proposals. Use `--apply-inferred-memory` only when you intend to apply unverified suggestions.
 
 Use explicit proposal commands when you choose to inspect the queue:
 
@@ -480,7 +480,7 @@ briefops memory show <memory-id>
 briefops memory update-status <memory-id> --status archived
 ```
 
-Use explicit `--lesson`, `--decision`, `--incident` or `--open-risk` fields for durable memory in any language. `finish` applies explicit fields locally by default. Free-text suggestions require review or explicit opt-in. Use `--no-memory-proposal` for a log only.
+Use explicit `--lesson`, `--decision`, `--incident` or `--open-risk` fields for durable memory in any language. The detailed form applies explicit fields locally by default. The one-sentence form keeps them pending. Free-text suggestions require review or explicit opt-in. Use `--no-memory-proposal` for a log only.
 
 ```bash
 briefops memory propose-from-log latest
@@ -693,6 +693,7 @@ briefops inbox --project <project>
 briefops inbox --worker <worker>
 briefops inbox --skill <skill>
 
+briefops finish "<what changed>" [--next-step "<action>"]
 briefops finish --worker <worker> --project <project> --skill <skill> --task "<task>" --result "<result>"
 briefops continue --worker <worker> --task "<task>"
 briefops continue --worker <worker> --task "<task>" --pack

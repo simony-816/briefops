@@ -42,6 +42,7 @@ Projects, skills and workers accept an optional Unicode `display_name` for local
 
 - `.briefops/logs/*.yaml`
   - Stable fields: `id`, `created_at`, `project`, `skill`, `worker`, `task`, `result`, `lessons`, `open_risks`, `next_steps`, `decisions`, `incidents`, `files_changed`, `commands_run`, `notes`.
+  - One-sentence entries in 3.1 add the optional field `capture: summary`. The stable task label is `Work update` and the sentence is the result. Older readers can ignore the optional field.
   - Logs are private local history. Shared-only exports omit raw logs.
 
 ## Review Queues
@@ -61,7 +62,7 @@ Projects, skills and workers accept an optional Unicode `display_name` for local
 - `.briefops/codex/prompts/*.md`
 - `.briefops/briefs/*.md`
 
-Keep durable facts in source files, memory, logs, proposals and patches. Generated artifacts can be rebuilt. Local `prime` output may show `lastResult` when `next_steps` is empty. The result comes from the latest matching log and leaves stored records unchanged.
+Keep durable facts in source files, memory, logs, proposals and patches. Generated artifacts can be rebuilt. Local `prime` output may show `lastResult` when `next_steps` is empty or when the latest entry is a one-sentence handoff. The result comes from the latest matching log and leaves stored records unchanged.
 
 ## Harness Router Files
 

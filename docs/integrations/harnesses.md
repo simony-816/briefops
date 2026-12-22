@@ -18,15 +18,12 @@ The starter profile uses project `local`, worker `default` and skill `general`. 
 When finishing a change, save the outcome and any outstanding work. When opening the next chat, run `prime` in that same directory.
 
 ```bash
-briefops finish --task "Handle duplicate webhooks" \
-  --result "Payment retries no longer create a second charge." \
-  --decision "Use the event ID because a retry can have a new timestamp." \
+briefops finish "Payment retries use the event ID because a retry can have a new timestamp." \
   --next-step "Test refund retries."
-
-briefops prime --task "Review refund handling" --format markdown
+briefops prime
 ```
 
-You decide what to record and which excerpts go into the conversation. The CLI does not monitor chats, install background hooks or call a model. For a longer handoff, see [portable resume packs](../cli-guide.md#portable-resume-pack).
+BriefOps 3.1 saves a private outcome and the agreed next action. With the optional instructions, ask your agent to draft a sentence and confirm the wording before it records work. The agent should use shared-only output, which omits the local entry. Review the private summary in your terminal and select the lines to pass on. The CLI does not monitor chats, install background hooks or call a model. For a longer handoff, see [portable resume packs](../cli-guide.md#portable-resume-pack).
 
 ## Optional setup in 3.1
 

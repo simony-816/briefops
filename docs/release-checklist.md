@@ -59,7 +59,8 @@ Confirm:
 - `briefops obs continuity` reports compression, continuity, queues, and memory hygiene counts without dumping private memory.
 - Harness exports are routers, not memory dumps.
 - `shared-only` exports omit private memory, local project file details, raw work logs, open risks, local next steps, private worker history, and private metadata counts.
-- `finish` applies directory-local durable memory by default, while skill patches still require explicit direction.
+- A sentence alone creates a private log with no inferred proposals. Add a decision to a summary and verify zero active items until the exact proposal is approved. A detailed `finish --task ... --result ...` applies explicit memory by default. Skill patches still require explicit direction.
+- Confirm ambiguous one-sentence saves fail before logging, and private activity cannot change shared-only readiness. Interrupt a disposable write and check the log and lock before retrying.
 - `finish --importance trivial` and `finish --no-memory-proposal` avoid durable memory proposals.
 - `memory hygiene` and `memory prune --dry-run` do not mutate memory.
 - Memory items and proposals can carry optional evidence anchors without breaking older memory files.
@@ -74,7 +75,7 @@ Confirm:
 
 ## Editor verification
 
-Use disposable projects and synthetic data. Run the README example against a clean install of the packed CLI. Check that an empty project receives no editor files and that a fresh process recalls the saved decision and next step only in local output. Verify shared output includes an exportable test fact.
+Use disposable projects and synthetic data. Run the README example against a clean install of the packed CLI. Check that an empty project receives no editor files and that a fresh process recalls the saved outcome only in local output. Repeat with an explicit next step and verify both fields. Verify shared output includes an exportable test fact.
 
 For each editor, record the app version and whether it discovers the instructions, respects opt-in use, and offers a Markdown fallback when the CLI is unavailable. A generated file alone does not establish that an editor loaded it.
 

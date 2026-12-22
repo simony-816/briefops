@@ -6,6 +6,10 @@ BriefOps follows semantic versioning for the public CLI and local file formats.
 
 Existing profiles, logs and settings continue to work. `setup` is optional and intended for a new workspace or the existing active starter profile. Custom workspaces can use `export antigravity-rules --stdout` to review a standalone rule. Check the [integration guide](integrations/harnesses.md) before replacing any team instructions. The former `bootstrap` and `export all` defaults remain unchanged. Review local edits and refresh the Codex plugin bundle if you use it.
 
+The optional `capture: summary` log field enables the new one-sentence form. Legacy readers can read it but may hide the result when there is an explicit next step. Detailed log commands keep their memory defaults. When profile selection fails without a project, BriefOps keeps the detailed log and avoids promoting a decision into global memory. A one-sentence handoff stops before writing if no usable profile can be selected.
+
+A scoped log with no outstanding tasks, risks or lessons now counts as usable continuity. Shared-only readiness ignores private activity. A suggested shared follow-up defaults to planning unless the caller supplies a public `--continue-task`.
+
 ## Upgrading from 2.x
 
 **Update automated callers before upgrading.** The host selects the workflow from the current request. In version 3, `briefops harness route --task "Review this PR" --json` returns `status: "needs-intent"` and `route: null`. Use a workflow ID from the matrix.
@@ -19,7 +23,7 @@ Read the route only when `status` is `routed`. A `hold` indicates an unresolved 
 
 - **Existing workspaces** keep their schema, logs and memory. Use the matching 3.1.0 CLI and Codex plugin. Review any local edits before refreshing generated guidance. `bootstrap --quick` is for new workspaces.
 - **Worker selection** uses the selected active worker or the sole active worker when no default exists. Pass both `--project` and `--worker` for a different project. Use `briefops log add` to write an unscoped log without automatic selection.
-- **Local context** can include `lastResult` when the newest matching entry has no next step. Treat it as evidence only. For long results, use the exact `logId` for a local lookup. Shared-only output excludes these fields.
+- **Local context** can include `lastResult` when the newest matching entry is a one-sentence summary or has no next step. Treat it as evidence only. For long results, use the exact `logId` for a local lookup. Shared-only output excludes these fields.
 - **Memory** uses explicit durable fields by default. Review inferred suggestions before applying them. Older clients cannot enforce the new restrictions.
 
 ## Stable In 3.x

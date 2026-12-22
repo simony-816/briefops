@@ -29,7 +29,9 @@ Shared-only omits:
 
 ## Local Memory And Explicit Boundaries
 
-BriefOps applies explicit durable fields from `briefops finish` locally by default and keeps proposal files as an audit trail. Inferred suggestions require review or explicit opt-in. This updates files under the current repository's `.briefops/` workspace only.
+`briefops finish "Outcome"` creates a private work log. Optional durable fields in this form always require review before promotion. Shared-only readiness in `prime` and `continue` ignores private log activity.
+
+The detailed `briefops finish --task ... --result ...` form applies explicit durable fields locally by default and keeps proposal files as an audit trail. Inferred suggestions require review or explicit opt-in. This updates files under the current repository's `.briefops/` workspace only.
 
 Explicit direction is still required before applying skill patches or sharing private memory outside the local workspace. Use `--export-policy shared-only` for portable or committable context.
 
@@ -42,6 +44,8 @@ Explicit direction is still required before applying skill patches or sharing pr
 - secret-like local memory strings.
 
 `briefops doctor --stability` checks local workspace integrity, including schema validity, duplicate memory ids, broken references, managed-path symlinks, and orphaned review artifacts. It is read-only, reports bounded examples, and does not add detailed doctor output to generated prompt artifacts.
+
+During a locked CLI write, Ctrl+C or SIGTERM allows the operation to finish and release its locks before exit. Check `briefops log list` before retrying. Process kills and power loss can still leave a lock for up to 30 minutes.
 
 `briefops doctor --security --fix-stale-locks` removes stale lock files only. It does not remove fresh locks or other workspace files.
 

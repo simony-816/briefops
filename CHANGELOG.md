@@ -4,6 +4,9 @@
 
 ### Keep your tools. Keep your context.
 
+- Save a private handoff with `briefops finish "What changed"`. A sentence alone creates no memory drafts. Include `--next-step` to see both the result and the follow-up in a fresh `briefops prime`. Optional memory fields in this form require review.
+- Stop an ambiguous one-sentence save before writing. Keep a detailed log when profile selection fails and avoid promoting its memory across projects. A shared recommendation without a public task now opens in plan mode.
+- Let active CLI writes finish and release their locks on Ctrl+C or SIGTERM. Check the log before retrying. A forced kill or power loss can still leave a lock until expiry.
 - Start with `briefops setup`. It creates a local profile and keeps your editor configuration intact. Preview changes with `--dry-run`.
 - Choose one optional instruction file with `setup --tool claude-code`, `codex`, `cursor` or `antigravity`. Repeated setup keeps identical files and reports conflicts before writing. Existing custom profiles stay in place.
 - Preview a manual Antigravity IDE rule with `briefops export antigravity-rules --stdout`. The generated instructions request a shared brief. Review private follow-ups locally before pasting them. Check discovery in your editor.

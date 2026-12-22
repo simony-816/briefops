@@ -6,7 +6,26 @@ Work logs are written first. They can feed the next local handoff or resume imme
 
 Durable memory is the curated directory-local layer. It is used for reusable lessons, decisions, facts, incidents, and constraints that should survive beyond the immediate handoff.
 
-Default flow for explicit durable fields:
+## One-sentence handoffs in 3.1
+
+```bash
+briefops finish "The event ID stays the same across retries." --decision "Deduplicate by event ID."
+```
+
+A sentence alone creates a private log. A next step stays in that log. Neither creates a review queue, even if the text mentions a bug or an error. Adding a lesson, decision, incident or risk creates a pending proposal with only the supplied fields. An open risk also appears immediately in local handoff context as an unresolved risk.
+
+Inspect the ID from the local receipt. Approve only the entries you recognize. If you disagree, reject the proposal. Avoid using `latest` to approve when several sessions can write.
+
+```bash
+briefops memory proposal-show <proposal-id>
+briefops approve memory <proposal-id>
+```
+
+Approval creates private, non-exportable local memory. Rejecting a draft leaves the original log intact. The local result can still include any text you supplied in the summary. Use `--no-memory-proposal` to skip creating a draft. If you chose shared output, find pending IDs locally with `briefops memory proposal-list --status proposed`.
+
+## Detailed work logs
+
+The `finish --task ... --result ...` form keeps the original default for explicitly supplied memory fields.
 
 ```text
 finish -> work log -> memory proposal audit file -> local memory

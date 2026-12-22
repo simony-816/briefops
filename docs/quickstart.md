@@ -19,15 +19,19 @@ npm test
 
 ## Start a new workspace with any coding tool
 
-In a new directory, create an active worker and save your first result. BriefOps 3.1 creates `.briefops/` and updates `.gitignore` if needed. No editor files are required. On 3.0, replace `briefops setup` with `briefops bootstrap --quick --no-codex --no-plugin`.
+Run these commands in a new project with 3.1. BriefOps creates `.briefops/` and updates `.gitignore` if needed. No editor files are required.
 
 ```bash
 briefops setup
-briefops finish --task "Check retries" --result "Retries passed. Refunds remain open."
-briefops prime --format json --mode plan
+briefops finish "Payment retries use event IDs because timestamps change."
+briefops prime
 ```
 
-Look for project `local`, worker `default`, the recorded `lastResult` and an empty `nextSteps` list. Add `--next-step` to a later `finish` when you have a specific follow-up. Run `briefops prime --format markdown` to get a brief for your next chat. Review it before pasting. See [tool integrations](integrations/harnesses.md) for optional instructions.
+Read the local outcome before pasting it. For a specific follow-up add `--next-step "Test refund retries."` when saving. A summary with that flag keeps both the result and the step in the private brief. Include any risks or actions that remain open each time.
+
+A sentence alone creates no memory drafts. Optional `--decision`, `--lesson`, `--incident` and `--open-risk` fields create a draft for [review](memory-lifecycle.md). The command stops before saving if it cannot identify a usable profile. Run `briefops worker list` and choose one with `briefops worker use NAME`.
+
+On 3.0, start with `briefops bootstrap --quick --no-codex --no-plugin` and record outcomes using `briefops finish --task "Review retries" --result "Payment retries use event IDs because timestamps change."`. See [tool integrations](integrations/harnesses.md) for optional instructions.
 
 For an existing workspace, run `briefops worker list` and choose your worker. See the [migration guide](compatibility.md) when upgrading from 2.x.
 
