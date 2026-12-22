@@ -13,6 +13,7 @@ import { projectFrontmatterSchema, type ProjectDocument } from "../schemas/proje
 export type CreateProjectOptions = {
   cwd?: string;
   name: string;
+  displayName?: string;
   description?: string;
   tags?: string[];
   maxTokens?: number;
@@ -29,6 +30,7 @@ export async function createProject(
   const filePath = projectFilePath(cwd, name);
   const data = projectFrontmatterSchema.parse({
     name,
+    ...(options.displayName !== undefined ? { display_name: options.displayName } : {}),
     description: options.description ?? "",
     max_tokens: options.maxTokens ?? 500,
     tags: options.tags ?? []

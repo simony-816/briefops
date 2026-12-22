@@ -1,4 +1,7 @@
+import { execFile } from "node:child_process";
+import { lstat, realpath } from "node:fs/promises";
 import path from "node:path";
+import { promisify } from "node:util";
 import { listMemory } from "./memory.js";
 import { pathExists, readTextFile, writeTextFile } from "./storage.js";
 import { requireWorkspace } from "./workspace.js";
@@ -28,30 +31,85 @@ const secretPatterns = [
   /\b(password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S+/i
 ];
 
-async function gitignoreStatus(cwd: string): Promise<PrivacyDoctorCheck> {
-  const gitignorePath = path.join(cwd, ".gitignore");
-  if (!(await pathExists(gitignorePath))) {
-    return check("Gitignore", "warn", ".gitignore not found; add `.briefops/` before public use.");
+const run = promisify(execFile);
+
+// Git can report "not a repository" even when a damaged .git directory exists.
+async function outsideRepository(cwd: string): Promise<boolean> {
+  let dir = await realpath(cwd);
+  while (true) {
+    try {
+      await lstat(path.join(dir, ".git"));
+      return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return true;
+    dir = parent;
+  }
+}
+
+async function gitProtection(cwd: string): Promise<"tracked" | "ignored" | "exposed" | "outside" | "unknown"> {
+  // A Git hook or an outer process may have selected a different repository or index.
+  if (["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"].some((key) => process.env[key])) {
+    return "unknown";
+  }
+  const env = { ...process.env, LC_ALL: "C", GIT_OPTIONAL_LOCKS: "0" };
+  const git = (...args: string[]) =>
+    run("git", ["-c", "core.fsmonitor=false", ...args], { cwd, env, timeout: 5000 });
+  try {
+    // An ignore rule cannot protect data already in the index.
+    const { stdout } = await git("ls-files", "--cached", "-z", "--", ".briefops");
+    if (stdout.length > 0) return "tracked";
+  } catch (error) {
+    const failure = error as { code?: number; stderr?: string };
+    if (failure.code === 128 && failure.stderr?.startsWith("fatal: not a git repository (or any")) {
+      return (await outsideRepository(cwd)) ? "outside" : "unknown";
+    }
+    return "unknown";
   }
 
-  const raw = await readTextFile(gitignorePath);
-  const ignoresBriefOps = raw
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .some((line) => line === ".briefops" || line === ".briefops/" || line === "/.briefops/");
+  try {
+    await git("check-ignore", "--no-index", "--quiet", "--", ".briefops/");
+    return "ignored";
+  } catch (error) {
+    return (error as { code?: number }).code === 1 ? "exposed" : "unknown";
+  }
+}
 
-  return ignoresBriefOps
-    ? check("Gitignore", "ok", ".briefops is ignored.")
-    : check("Gitignore", "warn", ".briefops is not ignored.");
+// Outside a repository we can only report whether a local rule is present.
+function hasLocalRule(raw: string): boolean {
+  const rule = raw.split(/\r?\n/).reverse().find((line) => /^!?\/?\.briefops\/? *$/.test(line));
+  return Boolean(rule && !rule.startsWith("!"));
+}
+
+async function gitignoreStatus(cwd: string): Promise<PrivacyDoctorCheck> {
+  const protection = await gitProtection(cwd);
+  switch (protection) {
+    case "tracked":
+      return check("Gitignore", "fail", ".briefops contains tracked data. Review the Git index before sharing.");
+    case "ignored":
+      return check("Gitignore", "ok", ".briefops is untracked and ignored by Git.");
+    case "exposed":
+      return check("Gitignore", "warn", ".briefops is not ignored by Git.");
+    case "unknown":
+      return check("Gitignore", "warn", "Git protection unverified. Check Git availability and index health.");
+    case "outside": {
+      const file = path.join(cwd, ".gitignore");
+      return (await pathExists(file)) && hasLocalRule(await readTextFile(file))
+        ? check("Gitignore", "ok", "Local rule present. Outside a Git repository, no index was checked.")
+        : check("Gitignore", "warn", "Outside a Git repository. Add `.briefops/` before public use.");
+    }
+  }
 }
 
 export async function fixBriefOpsGitignore(cwd = process.cwd()): Promise<string> {
   const gitignorePath = path.join(cwd, ".gitignore");
   const existing = await pathExists(gitignorePath) ? await readTextFile(gitignorePath) : "";
-  const lines = existing.split(/\r?\n/).map((line) => line.trim());
-  if (!lines.includes(".briefops/") && !lines.includes(".briefops") && !lines.includes("/.briefops/")) {
-    const next = `${existing.trimEnd()}${existing.trim() ? "\n" : ""}.briefops/\n`;
-    await writeTextFile(gitignorePath, next, { force: true });
+  if (!hasLocalRule(existing) || (await gitProtection(cwd)) === "exposed") {
+    const newline = existing.includes("\r\n") ? "\r\n" : "\n";
+    const separator = existing && !existing.endsWith("\n") ? newline : "";
+    await writeTextFile(gitignorePath, `${existing}${separator}.briefops/${newline}`, { force: true });
   }
   return gitignorePath;
 }

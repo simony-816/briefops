@@ -1,8 +1,20 @@
 # Changelog
 
-## Unreleased
+## 3.0.0 - 2026-12-22
 
-- No changes yet.
+### Upgrade from 2.x
+
+- **Breaking change.** The harness now requires an explicit workflow ID to select a route. Use `briefops harness matrix` to list the 13 IDs and pass one with `--type`. With task text alone, `harness route --json` returns `needs-intent` and a null route. Check for `status: routed` before using it.
+- Existing workspace files keep schema `1.0.0`. Review local customizations before refreshing the matching Codex plugin. See the [migration guide](docs/compatibility.md).
+
+### Work across sessions
+
+- Set up a project, worker and skill together with `briefops bootstrap --quick` in a new directory.
+- Save work to the selected worker or the only eligible active worker. When the selection is ambiguous, `finish` keeps the log and explains how to select a worker.
+- Resume from the latest matching record. If no next step was supplied, local `prime` shows the completed result as evidence when space allows. A follow-up without an action opens in plan mode.
+- Keep Unicode display names local, search across writing systems and review inferred memory before applying it.
+- Bound JSON output by UTF-8 bytes with `--strict-budget`, carry restrictions through handoffs and exclude private work logs from shared briefs.
+- Harden managed file paths and update build dependencies while retaining Node.js 20 runtime support.
 
 ## 2.2.0 - 2026-07-12
 

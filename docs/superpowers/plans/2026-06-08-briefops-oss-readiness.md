@@ -1198,16 +1198,16 @@ Run:
 ```bash
 tmpdir="$(mktemp -d)"
 cd "$tmpdir"
-node /Users/simon/Documents/briefops/dist/index.js init
-node /Users/simon/Documents/briefops/dist/index.js codex install
-node /Users/simon/Documents/briefops/dist/index.js codex plugin install
-node /Users/simon/Documents/briefops/dist/index.js skill create risk-review
-node /Users/simon/Documents/briefops/dist/index.js project create atlas-q
-node /Users/simon/Documents/briefops/dist/index.js worker create quant-reviewer --project atlas-q --skills risk-review
-node /Users/simon/Documents/briefops/dist/index.js worker use quant-reviewer
-node /Users/simon/Documents/briefops/dist/index.js prime --task "Start this task." --format codex --max-tokens 800
-node /Users/simon/Documents/briefops/dist/index.js doctor --security
-node /Users/simon/Documents/briefops/dist/index.js doctor --privacy
+briefops init
+briefops codex install
+briefops codex plugin install
+briefops skill create risk-review
+briefops project create atlas-q
+briefops worker create quant-reviewer --project atlas-q --skills risk-review
+briefops worker use quant-reviewer
+briefops prime --task "Start this task." --format codex --max-tokens 800
+briefops doctor --security
+briefops doctor --privacy
 ```
 
 Expected:

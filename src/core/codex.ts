@@ -1,9 +1,10 @@
 import path from "node:path";
 import { generateBrief } from "./brief.js";
 import type { ExportPolicy } from "./exportPolicy.js";
-import { generateCodexResumeFromHandoff } from "./handoff.js";
+import { generateCodexResumeFromHandoff, handoffPolicy, restrictionLines } from "./handoff.js";
 import { BriefOpsError } from "./errors.js";
-import { normalizeCodexMode, renderCodexModeInstruction, type CodexMode } from "./modelContract.js";
+import type { DeniedAction } from "./routePolicy.js";
+import { renderCodexModeInstruction, type CodexMode } from "./modelContract.js";
 import { withWorkspaceLock } from "./lock.js";
 import { writeGeneratedOutput } from "./output.js";
 import { readProject } from "./project.js";
@@ -30,6 +31,7 @@ export type CodexMissionOptions = {
   budget?: number;
   completionPromise?: string;
   mode?: string;
+  deny?: string[];
   save?: boolean;
   outputPath?: string;
   force?: boolean;
@@ -53,6 +55,7 @@ export type CodexResumeOptions = {
   fromHandoff?: string;
   budget?: number;
   mode?: string;
+  deny?: string[];
   completionPromise?: string;
   exportPolicy?: ExportPolicy;
   save?: boolean;
@@ -79,7 +82,7 @@ function codexGuidanceSection(): string {
     "command -v briefops >/dev/null 2>&1",
     "```",
     "",
-    "If `briefops` is not on `PATH`, stop and report `Status: setup-required`. Do not continue by silently skipping BriefOps; ask the user to install `briefops`, use `npx briefops@latest`, or explicitly continue from an already supplied Brief/Spec/Plan.",
+    "If `briefops` is not on `PATH`, stop and report `Status: setup-required`. Do not continue by silently skipping BriefOps. Check that the local CLI supports the requested flags.",
     "",
     "After the environment gate passes, prime the smallest useful local context:",
     "",
@@ -93,9 +96,11 @@ function codexGuidanceSection(): string {
     "briefops bootstrap",
     "```",
     "",
+    "Use the task intent already understood in this turn. Run `briefops harness route --type <id> --compact` with explicit restrictions. Preserve the resulting mode and denials across handoffs. A route grants no authority.",
+    "",
     "Use prime output as a routing brief: apply the selected worker/project context, inspect only files needed for the task, and treat `.briefops/` memory as local repo state.",
     "",
-    "`briefops finish` auto-promotes durable memory into the directory-local `.briefops/memory` store by default. Use `--memory-review` only when an explicit pending queue is desired.",
+    "Use explicit `--decision`, `--incident` or `--lesson` fields in the original language. Review inferred suggestions. Preserve restrictions and export policy on continuation.",
     "",
     "Ask before exporting private memory outside this machine or applying skill patches.",
     "",
@@ -209,6 +214,7 @@ export async function installCodexPack(options: CodexInstallOptions = {}): Promi
 
 function renderMissionShell(options: {
   mode: CodexMode;
+  deny: DeniedAction[];
   task: string;
   completionPromise: string;
   brief: string;
@@ -217,6 +223,7 @@ function renderMissionShell(options: {
 
   return [
     "# BriefOps Codex Mission",
+    ...restrictionLines(options.deny),
     "",
     "## Mission",
     "",
@@ -233,16 +240,21 @@ function renderMissionShell(options: {
     modeLine,
     "",
     "1. Restate the objective in one short paragraph.",
-    "2. Inspect the relevant files before editing.",
-    "3. Keep changes scoped to the mission.",
-    "4. Run the strongest available verification for the changed surface.",
-    "5. If verification fails, diagnose and continue instead of ending with a hopeful status.",
-    "6. Finish with evidence: files changed, commands run, results, and remaining risk.",
+    ...(options.mode === "plan" ? [
+      "2. Inspect existing evidence without modifying the workspace.",
+      "3. Report the proposed changes and verification plan."
+    ] : [
+      "2. Inspect the relevant files before editing.",
+      "3. Keep changes scoped to the mission.",
+      "4. Run the strongest available verification for the changed surface.",
+      "5. If verification fails, diagnose and continue instead of ending with a hopeful status.",
+      "6. Finish with evidence: files changed, commands run, results, and remaining risk."
+    ]),
     "",
     "## Evidence Gates",
     "",
     "- Context gate: name the files or docs inspected.",
-    "- Change gate: summarize the smallest useful change set.",
+    options.mode === "plan" ? "- Planning gate: summarize proposed changes." : "- Change gate: summarize the smallest useful change set.",
     "- Verification gate: include command output or manual QA evidence.",
     "- Risk gate: call out anything unverified or intentionally deferred.",
     "",
@@ -287,7 +299,7 @@ export async function generateCodexMission(
 ): Promise<CodexPromptResult> {
   const cwd = options.cwd ?? process.cwd();
   await requireWorkspace(cwd);
-  const mode = normalizeCodexMode(options.mode);
+  const { mode, deny } = handoffPolicy(options);
   const generated = await generateBrief({
     cwd,
     skill: options.skill,
@@ -298,11 +310,13 @@ export async function generateCodexMission(
     adapter: "codex"
   });
   const content = renderMissionShell({
-    mode,
+    mode, deny,
     task: options.task.trim(),
     completionPromise:
       options.completionPromise ??
-      "Deliver the requested change with verification evidence and no unresolved blocking risk.",
+      (mode === "plan"
+        ? "Deliver a plan with supporting evidence and remaining risks."
+        : "Deliver the requested change with verification evidence and no unresolved blocking risk."),
     brief: generated.content
   });
   const savedPath = options.save
@@ -407,6 +421,7 @@ export async function generateCodexResume(options: CodexResumeOptions): Promise<
     fromHandoff: options.fromHandoff,
     budget: options.budget ?? 3000,
     mode: options.mode,
+    deny: options.deny,
     completionPromise: options.completionPromise,
     exportPolicy: options.exportPolicy,
     save: options.save,

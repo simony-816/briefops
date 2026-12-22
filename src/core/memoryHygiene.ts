@@ -1,3 +1,4 @@
+import { searchKey, taskKeywords } from "./searchText.js";
 import { memoryCategories, type MemoryCategory } from "./paths.js";
 import { listMemory } from "./memory.js";
 import type { MemoryItem } from "../schemas/memory.js";
@@ -37,21 +38,12 @@ const categoryTypes: Record<MemoryCategory, MemoryItem["type"]> = {
   deprecated: "deprecated"
 };
 
-function normalizeContent(value: string): string {
-  return value
-    .toLowerCase()
-    .replace(/[^a-z0-9가-힣]+/g, " ")
-    .trim()
-    .replace(/\s+/g, " ");
-}
-
 function findDuplicateLike(items: MemoryItem[]): Array<{ ids: string[]; content: string }> {
   const groups = new Map<string, MemoryItem[]>();
   for (const item of items) {
-    const key = normalizeContent(item.content);
-    if (!key) {
-      continue;
-    }
+    const content = searchKey(item.content).trim().replace(/\s+/gu, " ");
+    if (!content) continue;
+    const key = JSON.stringify([item.project, item.skill, item.type, item.visibility, item.exportable, content]);
     groups.set(key, [...(groups.get(key) ?? []), item]);
   }
   return [...groups.values()]
@@ -67,9 +59,7 @@ const conflictNegativePattern = /\b(never|avoid|block|blocked|reject|disable|for
 
 function conflictTerms(value: string): Set<string> {
   return new Set(
-    normalizeContent(value)
-      .split(" ")
-      .filter((word) => word.length >= 4)
+    [...taskKeywords(value)]
       .filter((word) => ![
         "always",
         "must",

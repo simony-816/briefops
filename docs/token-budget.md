@@ -28,6 +28,8 @@ Current targets:
 briefops prime --task "Continue unresolved checks." --format codex --max-tokens 800
 ```
 
+For a strict byte limit, run `briefops prime --format json --strict-budget --max-tokens 800`. This limits the entire UTF-8 response to 800 bytes including the newline. Required fields take priority. If the latest matching log has no next step, the CLI tries to include its complete result before optional memory. When space is tight, use the returned `logId` to inspect that log locally. If required fields alone exceed the limit, the command fails with `budget_exceeded` and emits no partial JSON.
+
 For sharing outside the local machine, use:
 
 ```bash

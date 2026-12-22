@@ -13,6 +13,7 @@ import { skillFrontmatterSchema, type SkillDocument } from "../schemas/skill.js"
 export type CreateSkillOptions = {
   cwd?: string;
   name: string;
+  displayName?: string;
   description?: string;
   tags?: string[];
   maxTokens?: number;
@@ -27,6 +28,7 @@ export async function createSkill(options: CreateSkillOptions): Promise<{ path: 
   const filePath = skillFilePath(cwd, name);
   const data = skillFrontmatterSchema.parse({
     name,
+    ...(options.displayName !== undefined ? { display_name: options.displayName } : {}),
     version: "0.1.0",
     description: options.description ?? "",
     max_tokens: options.maxTokens ?? 700,

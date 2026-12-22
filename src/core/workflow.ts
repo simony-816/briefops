@@ -7,18 +7,20 @@ import {
   sharedOnlyOmissionNote,
   type ExportPolicy
 } from "./exportPolicy.js";
-import { generateHandoff } from "./handoff.js";
+import { generateHandoff, handoffPolicy } from "./handoff.js";
 import { withWorkspaceLock } from "./lock.js";
 import { addWorkLog, type AddWorkLogOptions } from "./log.js";
 import {
   applyMemoryProposal,
   isNoMemoryProposalCandidatesError,
   listMemoryProposals,
-  proposeMemoryFromLog
+  proposeMemoryForFinish
 } from "./memoryProposal.js";
 import { isNoSkillPatchCandidatesError, proposeSkillPatch } from "./patch.js";
 import { writeGeneratedOutput } from "./output.js";
-import { normalizeName, slugForFilename, workspacePaths } from "./paths.js";
+import { normalizeName, projectFilePath, slugForFilename, workspacePaths } from "./paths.js";
+import { pathExists } from "./storage.js";
+import { selectImplicitWorker } from "./workerSelection.js";
 import { readWorker, refreshWorkerSummary } from "./worker.js";
 import { requireWorkspace } from "./workspace.js";
 import { estimateTokens } from "./tokens.js";
@@ -31,11 +33,15 @@ export type FinishWorkOptions = AddWorkLogOptions & {
   proposeSkillPatch?: boolean;
   refreshWorker?: boolean;
   continueTask?: string;
+  exportPolicy?: ExportPolicy;
+  mode?: string;
+  deny?: string[];
 };
 
 export type FinishWorkResult = {
   logId: string;
   logPath: string;
+  scope?: { project?: string; worker?: string };
   memoryProposalId?: string;
   memoryProposalPath?: string;
   memoryProposalStatus?: "proposed" | "applied" | "rejected";
@@ -55,16 +61,19 @@ export type ContinueWorkOptions = {
   task: string;
   budget?: number;
   mode?: string;
+  deny?: string[];
   completionPromise?: string;
   outputPath?: string;
   force?: boolean;
   pack?: boolean;
+  exportPolicy?: ExportPolicy;
 };
 
 export type ContinueWorkResult = {
   readiness: string;
   pendingMemoryProposals: number;
-  workerSummaryPath: string;
+  mode: string;
+  workerSummaryPath?: string;
   handoffPath?: string;
   resumePath?: string;
   packPath?: string;
@@ -73,6 +82,8 @@ export type ContinueWorkResult = {
 };
 
 export type PackResumeOptions = {
+  deny?: string[];
+  mode?: string;
   cwd?: string;
   worker: string;
   project?: string;
@@ -94,15 +105,26 @@ function shellQuote(value: string): string {
   return `"${value.replace(/(["\\$`])/g, "\\$1")}"`;
 }
 
-function continueCommand(options: {
+function followupCommand(options: {
+  prime?: boolean;
   project?: string;
   worker?: string;
   task: string;
+  exportPolicy?: ExportPolicy;
+  mode?: string;
+  deny?: string[];
+  completionPromise?: string;
+  pack?: boolean;
 }): string {
   return [
-    "briefops continue",
+    options.prime || !options.worker ? "briefops prime --format json" : "briefops continue",
     options.project ? `--project ${options.project}` : undefined,
     options.worker ? `--worker ${options.worker}` : undefined,
+    options.exportPolicy ? `--export-policy ${options.exportPolicy}` : undefined,
+    options.mode ? `--mode ${options.mode}` : undefined,
+    options.deny?.length ? `--deny ${options.deny.join(",")}` : undefined,
+    options.completionPromise ? `--completion-promise ${shellQuote(options.completionPromise)}` : undefined,
+    options.pack ? "--pack" : undefined,
     `--task ${shellQuote(options.task)}`
   ].filter((part): part is string => Boolean(part)).join(" ");
 }
@@ -125,66 +147,78 @@ function normalizeImportance(value?: string): "trivial" | "normal" | "durable" |
   throw new BriefOpsError(`Invalid finish importance: ${value}`);
 }
 
-function hasDurableFields(options: FinishWorkOptions): boolean {
-  return [
-    ...(options.lessons ?? []),
-    ...(options.openRisks ?? []),
-    ...(options.nextSteps ?? []),
-    ...(options.decisions ?? []),
-    ...(options.incidents ?? [])
-  ].some((value) => value.trim().length > 0) ||
-    /\b(decision|fact):/i.test(options.notes ?? "") ||
-    /\b(missing|missed|failed|blocked|unverified|risk|violation|regression|incident|error|bug|failure)\b/i.test(options.result);
-}
-
 export async function finishWork(options: FinishWorkOptions): Promise<FinishWorkResult> {
   const cwd = options.cwd ?? process.cwd();
+  const { mode, deny } = handoffPolicy(options);
+  const exportPolicy = normalizeExportPolicy(options.exportPolicy);
   return withWorkspaceLock({ cwd, name: "workflow" }, async () => {
     await requireWorkspace(cwd);
-    const logResult = await addWorkLog({
-      ...options,
-      cwd
-    });
+    const shared = exportPolicy === "shared-only";
+    let project = options.project ? normalizeName(options.project) : undefined;
+    let worker = options.worker ? normalizeName(options.worker) : undefined;
     const warnings: string[] = [];
     const importance = normalizeImportance(options.importance);
-    if (logResult.log.worker) {
+    let missingSkills = false;
+    let unavailableWorker = false;
+    if (worker) {
       try {
-        await readWorker(cwd, logResult.log.worker);
+        const profile = await readWorker(cwd, worker);
+        if (profile.name !== worker || profile.status !== "active") {
+          unavailableWorker = true;
+          warnings.push("The selected worker is inactive or its profile does not match. Select an active worker.");
+        } else {
+          project ??= profile.project;
+          missingSkills = profile.default_skills.length === 0;
+          if (!project) warnings.push("This worker has no default project. Supply --project to save a scoped entry.");
+        }
       } catch (error) {
         if (!isMissingWorkerError(error)) {
           throw error;
         }
+        unavailableWorker = true;
         warnings.push(
-          `Worker ${logResult.log.worker} does not exist yet. Run: briefops worker create ${logResult.log.worker}`
+          `Worker ${worker} does not exist yet. Run: briefops worker create ${worker}`
+        );
+      }
+    } else {
+      const { worker: selected } = await selectImplicitWorker(cwd);
+      // A project-only finish may never borrow a worker from a different project.
+      if (selected?.project && (!project || project === selected.project) &&
+          await pathExists(projectFilePath(cwd, selected.project))) {
+        worker = selected.name;
+        project = selected.project;
+        missingSkills = selected.default_skills.length === 0;
+      } else {
+        warnings.push(
+          "No matching active worker and project. This log cannot be resumed by worker. " +
+          "Run finish again with --worker and --project to save a scoped entry."
         );
       }
     }
+    const logResult = await addWorkLog({ ...options, cwd, project, worker });
     let memoryProposalId: string | undefined;
     let memoryProposalPath: string | undefined;
     let memoryProposalStatus: FinishWorkResult["memoryProposalStatus"];
     let memoryCreated: number | undefined;
     let memorySkipped: number | undefined;
-    const durableFieldsPresent = hasDurableFields(options);
     if (options.noMemoryProposal) {
       warnings.push("Memory proposal skipped by --no-memory-proposal.");
     } else if (importance === "trivial") {
       warnings.push("Trivial work is not proposed as durable memory.");
-    } else if (importance === "durable" && !durableFieldsPresent) {
-      warnings.push("Durable finish requested, but no durable memory fields were provided.");
-    } else if (importance === "normal" && !durableFieldsPresent) {
-      warnings.push("No durable memory proposal candidates found.");
     } else {
       try {
-        const memoryProposal = await proposeMemoryFromLog({
+        const memoryProposal = await proposeMemoryForFinish({
           cwd,
-          fromLog: logResult.log.id
+          log: logResult.log,
+          includeSuggestions: Boolean(options.memoryReview || options.applyInferredMemory),
+          incidentResult: importance === "incident"
         });
         memoryProposalId = memoryProposal.proposal.id;
         memoryProposalPath = memoryProposal.path;
         memoryProposalStatus = memoryProposal.proposal.status;
         const hasInferredMemory = memoryProposal.proposal.items.some((item) => item.origin === "inferred");
         if (options.memoryReview || (hasInferredMemory && !options.applyInferredMemory)) {
-          warnings.push("Memory left as a review proposal by --memory-review.");
+          if (options.memoryReview) warnings.push("Memory left as a review proposal by --memory-review.");
           if (hasInferredMemory && !options.applyInferredMemory) warnings.push("Inferred memory requires review; use --apply-inferred-memory to apply it explicitly.");
         } else {
           const applied = await applyMemoryProposal({
@@ -199,7 +233,9 @@ export async function finishWork(options: FinishWorkOptions): Promise<FinishWork
         if (!isNoMemoryProposalCandidatesError(error)) {
           throw error;
         }
-        warnings.push("No durable memory proposal candidates found.");
+        warnings.push(importance === "durable"
+          ? "Durable finish requested, but no durable memory fields were provided."
+          : "No durable memory proposal candidates found.");
       }
     }
     let skillPatchId: string | undefined;
@@ -225,23 +261,42 @@ export async function finishWork(options: FinishWorkOptions): Promise<FinishWork
     }
 
     let workerSummaryPath: string | undefined;
-    if (options.refreshWorker && options.worker) {
+    if (options.refreshWorker && worker && !unavailableWorker) {
       workerSummaryPath = (await refreshWorkerSummary({
         cwd,
-        name: options.worker
+        project: logResult.log.project,
+        name: worker
       })).path;
     }
 
-    const nextTask = options.continueTask ?? logResult.log.next_steps[0] ?? options.task;
-    const nextCommand = continueCommand({
-      project: logResult.log.project,
-      worker: logResult.log.worker,
-      task: nextTask
+    // A shared recommendation must not echo the local task or its raw next steps.
+    const nextTask = options.continueTask?.trim() || (shared
+      ? "Review the shared handoff and confirm the intended task."
+      : logResult.log.next_steps.find(step => step.trim()));
+    // A completed task is evidence. Without an explicit next action, only inspect it.
+    const inspectResult = !nextTask;
+    let nextCommand = followupCommand({
+      prime: inspectResult,
+      exportPolicy: options.exportPolicy === undefined ? undefined : exportPolicy,
+      mode: inspectResult ? "plan" : options.mode || mode === "plan" ? mode : undefined,
+      deny,
+      project: shared && !options.project ? undefined : logResult.log.project,
+      worker: shared && !options.worker ? undefined : logResult.log.worker,
+      task: nextTask ?? "Review the last result and confirm what to do next."
     });
+    if (!worker || !project || unavailableWorker) {
+      nextCommand = shared ? "briefops continue --help" : "briefops worker list";
+    } else if (missingSkills && project) {
+      warnings.push("The worker needs a default skill before it can resume. Inspect continuity locally.");
+      nextCommand = shared
+        ? "briefops inspect continuity --help"
+        : `briefops inspect continuity --project ${logResult.log.project} --worker ${logResult.log.worker}`;
+    }
 
     return {
       logId: logResult.log.id,
       logPath: logResult.path,
+      scope: shared ? undefined : { project: logResult.log.project, worker: logResult.log.worker },
       memoryProposalId,
       memoryProposalPath,
       memoryProposalStatus,
@@ -258,6 +313,7 @@ export async function finishWork(options: FinishWorkOptions): Promise<FinishWork
 
 export async function continueWork(options: ContinueWorkOptions): Promise<ContinueWorkResult> {
   const cwd = options.cwd ?? process.cwd();
+  const { mode, deny } = handoffPolicy(options);
   return withWorkspaceLock({ cwd, name: "workflow" }, async () => {
     await requireWorkspace(cwd);
     const worker = normalizeName(options.worker);
@@ -275,17 +331,20 @@ export async function continueWork(options: ContinueWorkOptions): Promise<Contin
       throw new BriefOpsError("Continuity health failed. Run `briefops inspect continuity` for details.");
     }
 
-    const pending = (await listMemoryProposals({
+    const exportPolicy = normalizeExportPolicy(options.exportPolicy);
+    const pending = exportPolicy === "shared-only" ? [] : (await listMemoryProposals({
       cwd,
       status: "proposed",
       project
     })).filter((proposal) => !proposal.worker || proposal.worker === worker);
-    const summary = await refreshWorkerSummary({
+    const summary = exportPolicy === "shared-only" ? undefined : await refreshWorkerSummary({
       cwd,
+      project,
       name: worker
     });
     const handoff = await generateHandoff({
-      cwd,
+      cwd, mode, deny,
+      exportPolicy,
       project,
       worker,
       task: options.task,
@@ -294,35 +353,38 @@ export async function continueWork(options: ContinueWorkOptions): Promise<Contin
     });
     const resume = await generateCodexResume({
       cwd,
+      exportPolicy,
       project,
       worker,
       task: options.task,
       fromHandoff: handoff.id,
       budget: options.budget,
-      mode: options.mode,
+      mode, deny,
       completionPromise: options.completionPromise,
       save: true,
       outputPath: options.outputPath,
       force: options.force
     });
     const pack = options.pack
-      ? await packResume({
-          cwd,
-          project,
-          worker,
-          task: options.task,
-          budget: options.budget
-        })
+      ? await writeResumePack({
+          cwd, project, worker, exportPolicy, mode, deny, task: options.task, budget: options.budget
+        }, resume.content)
       : undefined;
 
     return {
       readiness: health.readiness,
       pendingMemoryProposals: pending.length,
-      workerSummaryPath: summary.path,
+      mode,
+      workerSummaryPath: summary?.path,
       handoffPath: handoff.savedPath,
       resumePath: resume.savedPath,
       packPath: pack?.path,
-      nextCommand: continueCommand({
+      nextCommand: followupCommand({
+        exportPolicy,
+        mode: options.mode || mode === "plan" ? mode : undefined,
+        deny,
+        completionPromise: options.completionPromise,
+        pack: options.pack,
         project,
         worker,
         task: options.task
@@ -355,6 +417,7 @@ function renderPortablePackHeader(options: {
   generatedAt: string;
   tokens: number;
   exportPolicy: ExportPolicy;
+  denyShare: boolean;
 }): string {
   const reviewLine = options.exportPolicy === "shared-only"
     ? sharedOnlyOmissionNote
@@ -362,9 +425,11 @@ function renderPortablePackHeader(options: {
   return [
     "# BriefOps Portable Resume Pack",
     "",
-    "This pack is self-contained. Paste it into Codex or attach it to a fresh thread.",
+    options.denyShare
+      ? "Keep this pack local. Do not share it outside this workspace."
+      : "This pack is self-contained. Paste it into Codex or attach it to a fresh thread.",
     "",
-    reviewLine,
+    ...(options.denyShare ? [] : [reviewLine]),
     "",
     `Worker: ${options.worker}`,
     `Task: ${options.task}`,
@@ -376,20 +441,19 @@ function renderPortablePackHeader(options: {
 
 export async function packResume(options: PackResumeOptions): Promise<PackResumeResult> {
   const cwd = options.cwd ?? process.cwd();
+  await requireWorkspace(cwd);
+  const resume = await generateCodexResume({ ...options, cwd, save: false });
+  return writeResumePack(options, resume.content);
+}
+
+// Only consume a prompt generated in this invocation under the requested policy.
+async function writeResumePack(options: PackResumeOptions, contentToPack: string): Promise<PackResumeResult> {
+  const cwd = options.cwd ?? process.cwd();
+  const { deny } = handoffPolicy(options);
   return withWorkspaceLock({ cwd, name: "pack" }, async () => {
-    await requireWorkspace(cwd);
     const worker = normalizeName(options.worker);
     const exportPolicy = normalizeExportPolicy(options.exportPolicy);
-    const resume = await generateCodexResume({
-      cwd,
-      worker,
-      project: options.project,
-      task: options.task,
-      budget: options.budget ?? 3000,
-      exportPolicy,
-      save: false
-    });
-    const portableResume = scrubLocalBriefOpsReferences(resume.content).trim();
+    const portableResume = scrubLocalBriefOpsReferences(contentToPack).trim();
     const generatedAt = new Date().toISOString();
     let tokens = 0;
     const buildContent = (estimatedTokens: number) => [
@@ -397,6 +461,7 @@ export async function packResume(options: PackResumeOptions): Promise<PackResume
         worker,
         task: options.task.trim(),
         generatedAt,
+        denyShare: deny.includes("share"),
         tokens: estimatedTokens,
         exportPolicy
       }),

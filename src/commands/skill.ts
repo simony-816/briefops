@@ -36,6 +36,7 @@ export function registerSkillCommands(program: Command): void {
   skill
     .command("create <name>")
     .description("Create a skill markdown file.")
+    .option("--display-name <label>", "Local Unicode label. Use the original name as the ID.")
     .option("--description <description>", "Skill description.")
     .option("--tags <tags>", "Comma-separated tags.")
     .option("--max-tokens <tokens>", "Component token budget.", parsePositiveInt)
@@ -43,6 +44,7 @@ export function registerSkillCommands(program: Command): void {
     .action(async (name: string, options: Record<string, unknown>) => {
       const result = await createSkill({
         name,
+        displayName: options.displayName as string | undefined,
         description: options.description as string | undefined,
         tags: parseCommaList(options.tags as string | undefined),
         maxTokens: options.maxTokens as number | undefined,
@@ -62,14 +64,16 @@ export function registerSkillCommands(program: Command): void {
         return;
       }
 
+      const hasLabels = skills.some((item) => item.data.display_name !== undefined);
       printTable([
-        ["Name", "Version", "Max Tokens", "Tags", "Description"],
+        ["Name", "Version", "Max Tokens", "Tags", "Description", ...(hasLabels ? ["Display name"] : [])],
         ...skills.map((item) => [
           item.data.name,
           item.data.version,
           String(item.data.max_tokens),
           item.data.tags.join(","),
-          item.data.description
+          item.data.description,
+          ...(hasLabels ? [item.data.display_name ?? ""] : [])
         ])
       ]);
     });

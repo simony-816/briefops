@@ -322,7 +322,7 @@ async function buildParts(
     maxTokens: state.memoryBudget
   });
   const workerResult = options.worker
-    ? truncateToTokenBudget(await formatWorkerForBrief(options.cwd, options.worker), state.workerBudget)
+    ? truncateToTokenBudget(await formatWorkerForBrief(options.cwd, options.worker, options.project), state.workerBudget)
     : { text: "", trimmed: false };
   const taskText = options.task.trim();
   const outputTokens = estimateTokens(outputContract);

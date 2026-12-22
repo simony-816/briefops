@@ -87,7 +87,8 @@ describe("CLI persistent worker workflow", { timeout: CLI_TEST_TIMEOUT_MS }, () 
         "- Worker reviewer does not exist yet. Run: briefops worker create reviewer"
       );
       expect(finished.stdout).toContain("Next command:");
-      expect(finished.stdout).toContain('briefops continue --worker reviewer --task "Fix typo"');
+      expect(finished.stdout).toContain("briefops worker list");
+      expect(finished.stdout).not.toContain("briefops continue");
     });
   });
 
@@ -277,7 +278,8 @@ describe("CLI persistent worker workflow", { timeout: CLI_TEST_TIMEOUT_MS }, () 
         "harness",
         "route",
         "--task",
-        "Update the dashboard layout and verify the responsive UI."
+        "Update the dashboard layout and verify the responsive UI.",
+        "--type", "ui-change"
       ]);
 
       expect(routed.stdout).toContain("BriefOps Harness Route");

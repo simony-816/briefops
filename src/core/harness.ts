@@ -1,3 +1,4 @@
+import { routePolicy, type RouteScope } from "./routePolicy.js";
 import { BriefOpsError } from "./errors.js";
 
 export type HarnessTaskType =
@@ -29,9 +30,10 @@ export type HarnessRoute = {
   finalResponse: string[];
 };
 
-export type HarnessRouteResult = {
+export type HarnessRouteResult = ReturnType<typeof routePolicy> & {
   task: string;
-  route: HarnessRoute;
+  route: HarnessRoute | null;
+  requestedType?: HarnessTaskType;
   inferred: boolean;
   signals: string[];
 };
@@ -259,36 +261,14 @@ const routeTable: Record<HarnessTaskType, HarnessRoute> = {
   }
 };
 
-const taskTypeAliases: Record<string, HarnessTaskType> = {
-  bug: "small-bug-fix",
-  fix: "small-bug-fix",
-  "small-bug": "small-bug-fix",
-  feature: "medium-feature",
-  "medium-feature": "medium-feature",
-  "large-feature": "large-feature",
-  refactor: "refactor",
-  dependency: "dependency-upgrade",
-  deps: "dependency-upgrade",
-  "dependency-upgrade": "dependency-upgrade",
-  ui: "ui-change",
-  "ui-change": "ui-change",
-  test: "test-repair",
-  "test-repair": "test-repair",
-  incident: "production-incident",
-  "production-incident": "production-incident",
-  docs: "documentation-task",
-  documentation: "documentation-task",
-  "documentation-task": "documentation-task",
-  architecture: "architecture-decision",
-  adr: "architecture-decision",
-  "architecture-decision": "architecture-decision",
-  research: "exploratory-research",
-  "exploratory-research": "exploratory-research",
-  review: "code-review",
-  "code-review": "code-review",
-  release: "release-preparation",
-  "release-preparation": "release-preparation"
-};
+const taskTypeAliases = new Map<string, HarnessTaskType>([
+  ["bug", "small-bug-fix"], ["fix", "small-bug-fix"], ["small-bug", "small-bug-fix"],
+  ["feature", "medium-feature"], ["dependency", "dependency-upgrade"], ["deps", "dependency-upgrade"],
+  ["ui", "ui-change"], ["test", "test-repair"], ["incident", "production-incident"],
+  ["docs", "documentation-task"], ["documentation", "documentation-task"],
+  ["architecture", "architecture-decision"], ["adr", "architecture-decision"],
+  ["research", "exploratory-research"], ["review", "code-review"], ["release", "release-preparation"]
+]);
 
 export function harnessRoutes(): HarnessRoute[] {
   return Object.values(routeTable);
@@ -296,7 +276,8 @@ export function harnessRoutes(): HarnessRoute[] {
 
 export function normalizeHarnessTaskType(value: string): HarnessTaskType {
   const key = value.trim().toLowerCase().replace(/_/g, "-");
-  const taskType = taskTypeAliases[key];
+  if (Object.hasOwn(routeTable, key)) return key as HarnessTaskType;
+  const taskType = taskTypeAliases.get(key);
   if (!taskType) {
     throw new BriefOpsError(`Unknown harness task type: ${value}`);
   }
@@ -304,89 +285,85 @@ export function normalizeHarnessTaskType(value: string): HarnessTaskType {
   return taskType;
 }
 
-function matchTask(task: string): { taskType: HarnessTaskType; signals: string[] } {
-  const text = task.toLowerCase();
-  const checks: Array<[HarnessTaskType, RegExp, string]> = [
-    ["production-incident", /\b(prod|production|incident|outage|rollback|hotfix|sev[0-9])\b/, "incident signal"],
-    ["release-preparation", /\b(release|ship|publish|npm pack|changelog|version bump|cut a release)\b/, "release signal"],
-    ["code-review", /\b(review|audit|pr|pull request|diff)\b/, "review signal"],
-    ["dependency-upgrade", /\b(upgrade|bump|dependency|dependencies|lockfile|package-lock|npm update|pnpm update|yarn upgrade)\b/, "dependency signal"],
-    ["ui-change", /\b(ui|visual|css|style|layout|responsive|screenshot|frontend|component)\b/, "ui signal"],
-    ["test-repair", /\b(test failure|failing test|flake|vitest|jest|pytest|unit test|integration test)\b/, "test signal"],
-    ["refactor", /\b(refactor|cleanup|restructure|rename|extract|split)\b/, "refactor signal"],
-    ["architecture-decision", /\b(architecture|adr|design decision|tradeoff|system design)\b/, "architecture signal"],
-    ["exploratory-research", /\b(research|investigate|compare|evaluate|look up|survey)\b/, "research signal"],
-    ["documentation-task", /\b(docs|documentation|readme|guide|manual)\b/, "documentation signal"],
-    ["large-feature", /\b(large feature|new module|major feature|multi-phase|end-to-end)\b/, "large feature signal"],
-    ["medium-feature", /\b(feature|add support|implement|build)\b/, "feature signal"],
-    ["small-bug-fix", /\b(bug|fix|broken|error|crash|regression)\b/, "bug signal"]
-  ];
-
-  for (const [taskType, pattern, signal] of checks) {
-    if (pattern.test(text)) {
-      return { taskType, signals: [signal] };
-    }
-  }
-
-  return { taskType: "medium-feature", signals: ["default medium-feature route"] };
-}
-
-export function routeHarnessTask(options: {
-  task: string;
+export function routeHarnessTask(options: RouteScope & {
+  task?: string;
   taskType?: string;
 }): HarnessRouteResult {
-  const task = options.task.trim();
-  if (!task) {
-    throw new BriefOpsError("Harness routing requires --task.");
+  const task = options.task ?? "";
+  if (!task.trim() && options.taskType === undefined && options.state === undefined) {
+    throw new BriefOpsError("Harness routing requires --type or --task.");
   }
-
-  if (options.taskType) {
-    const taskType = normalizeHarnessTaskType(options.taskType);
-    return {
-      task,
-      route: routeTable[taskType],
-      inferred: false,
-      signals: ["explicit task type"]
-    };
-  }
-
-  const matched = matchTask(task);
+  const taskType = options.taskType === undefined ? undefined : normalizeHarnessTaskType(options.taskType);
+  const { status, policy } = routePolicy(options, taskType);
   return {
     task,
-    route: routeTable[matched.taskType],
-    inferred: true,
-    signals: matched.signals
+    status,
+    policy,
+    requestedType: taskType,
+    route: status === "routed" && taskType ? routeTable[taskType] : null,
+    inferred: false,
+    signals: [status === "hold" ? `state: ${policy.state}` :
+      taskType ? "explicit task type" : "structured task type required"]
+  };
+}
+
+// Avoid sending the prompt and multi-section checklist back into the host's context.
+export function compactHarnessRoute(result: HarnessRouteResult) {
+  const { status, route, policy } = result;
+  return {
+    status,
+    taskType: route?.taskType ?? null,
+    policy,
+    verification: route?.verification
   };
 }
 
 export function renderHarnessRoute(result: HarnessRouteResult): string {
-  return [
+  const { route, policy } = result;
+  const header = [
     "# BriefOps Harness Route",
     "",
-    `Task: ${result.task}`,
-    `Route: ${result.route.label}${result.inferred ? " (inferred)" : ""}`,
+    `Status: ${result.status}`,
+    `Mode: ${policy.mode}`,
+    `State: ${policy.state}`,
+    `Export policy: ${policy.exportPolicy}`,
+    ...(policy.project ? [`Project: ${policy.project}`] : []),
+    ...(policy.worker ? [`Worker: ${policy.worker}`] : []),
+    `Denied: ${policy.deny.join(", ") || "none specified"}`,
+    "No execution or permission is granted by routing."
+  ];
+  if (!route) {
+    return [...header, "", result.status === "hold"
+      ? "Resolve the scope or evidence issue before proceeding."
+      : "Supply --type from the current request. See briefops harness matrix.", ""].join("\n");
+  }
+  return [
+    ...header,
+    "",
+    ...(result.task ? [`Task: ${result.task}`] : []),
+    `Route: ${route.label}`,
     `Signals: ${result.signals.join(", ")}`,
     "",
     "## Workflow Depth",
     "",
-    `- Spec: ${result.route.spec}`,
-    `- Plan: ${result.route.plan}`,
-    `- Goal ledger: ${result.route.goalLedger}`,
-    `- Findings: ${result.route.findings}`,
-    `- Verification: ${result.route.verification}`,
-    `- Memory update: ${result.route.memoryUpdate}`,
+    `- Spec: ${route.spec}`,
+    `- Plan: ${route.plan}`,
+    `- Goal ledger: ${route.goalLedger}`,
+    `- Findings: ${route.findings}`,
+    `- Verification: ${route.verification}`,
+    `- Memory update: ${route.memoryUpdate}`,
     "",
     "## Required Artifacts",
     "",
-    ...result.route.artifacts.map((artifact) => `- ${artifact}`),
+    ...route.artifacts.map(artifact => `- ${artifact}`),
     "",
     "## Exit Criteria",
     "",
-    ...result.route.exitCriteria.map((criterion) => `- ${criterion}`),
+    ...route.exitCriteria.map(criterion => `- ${criterion}`),
     "",
     "## Final Response Must Include",
     "",
-    ...result.route.finalResponse.map((item) => `- ${item}`),
+    ...route.finalResponse.map(item => `- ${item}`),
     ""
   ].join("\n");
 }

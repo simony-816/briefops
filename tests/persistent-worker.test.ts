@@ -367,9 +367,8 @@ describe("persistent worker continuity", () => {
       expect(finished.warnings).toContain(
         "Worker reviewer does not exist yet. Run: briefops worker create reviewer"
       );
-      expect(finished.nextCommand).toBe(
-        'briefops continue --worker reviewer --task "Fix typo"'
-      );
+      expect(finished.nextCommand).toBe("briefops worker list");
+      expect(finished.nextCommand).not.toContain("Fix typo");
     });
   });
 
@@ -687,6 +686,74 @@ describe("persistent worker continuity", () => {
         worker: "quant-reviewer"
       });
       expect(fail.readiness).toBe("FAIL");
+    });
+  });
+
+  it("uses only the latest work log for current continuity and inbox risks", async () => {
+    await withTempDir(async (dir) => {
+      await seedContinuityWorkspace(dir);
+      await addMemory({
+        cwd: dir,
+        type: "lessons",
+        project: "atlas-q",
+        skill: "risk-review",
+        content: "Keep completed incidents in history without routing them as current risks."
+      });
+      await addWorkLog({
+        cwd: dir,
+        project: "atlas-q",
+        skill: "risk-review",
+        worker: "quant-reviewer",
+        task: "Attempt deployment",
+        result: "Deployment was blocked.",
+        openRisks: ["Old deployment risk sentinel."],
+        nextSteps: ["Old approval step sentinel."]
+      });
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      await addWorkLog({
+        cwd: dir,
+        project: "atlas-q",
+        skill: "risk-review",
+        worker: "quant-reviewer",
+        task: "Complete deployment",
+        result: "Deployment completed.",
+        openRisks: ["Current observation risk."],
+        nextSteps: ["Observe current deployment."]
+      });
+
+      const health = await inspectContinuityHealth({
+        cwd: dir,
+        project: "atlas-q",
+        worker: "quant-reviewer"
+      });
+      const inbox = await getInboxSummary({
+        cwd: dir,
+        project: "atlas-q",
+        worker: "quant-reviewer",
+        skill: "risk-review"
+      });
+      const handoff = await generateHandoff({
+        cwd: dir,
+        worker: "quant-reviewer",
+        task: "Continue current deployment observation.",
+        budget: 1600
+      });
+      const openRiskSection = handoff.content
+        .split("## Open Risks", 2)[1]
+        ?.split("## Suggested Next Actions", 1)[0] ?? "";
+      const nextActionSection = handoff.content
+        .split("## Suggested Next Actions", 2)[1]
+        ?.split("## Read If Needed", 1)[0] ?? "";
+
+      expect(health.history.openRisks).toBe(1);
+      expect(health.history.nextSteps).toBe(1);
+      expect(health.recommendedNextCommand).toContain("Observe current deployment.");
+      expect(health.recommendedNextCommand).not.toContain("Old approval step sentinel.");
+      expect(inbox.openRisks).toBe(1);
+      expect(openRiskSection).toContain("Current observation risk.");
+      expect(openRiskSection).not.toContain("Old deployment risk sentinel.");
+      expect(nextActionSection).toContain("Observe current deployment.");
+      expect(nextActionSection).not.toContain("Old approval step sentinel.");
     });
   });
 

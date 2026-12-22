@@ -8,7 +8,7 @@ This document defines the Codex-first Master Harness for BriefOps. The harness i
 - Keep BriefOps as the canonical memory and handoff owner. Interoperate with Fable-style state concepts, but do not copy external state files into BriefOps by default.
 - Reimplement Fable-like goal, findings, and evidence concepts in clean-room BriefOps schemas unless a future license review explicitly approves code reuse.
 - Treat Spec-Kit as the specification/planning layer. Wrap or route to it when installed; do not embed its full workflow into the memory layer.
-- Make routing the product center: `briefops harness route --task "<task>"` chooses workflow depth before implementation.
+- Make routing the product center: `briefops harness route --type <id> --compact` selects workflow depth before implementation.
 - Use a hybrid state model: Markdown for human narrative and JSON/JSONL/YAML for agent-readable ledgers.
 - Prevent over-process by routing tiny work to light plans and targeted verification only.
 - Prevent under-process by escalating risky tasks to goal ledgers, findings, full verification, visual evidence, incident logs, or handoffs.
@@ -121,7 +121,7 @@ Integration recommendation:
 
 ### Spec-Kit
 
-Sources: local github-spec-kit plugin skills at `/Users/simon/.codex/plugins/cache/local/github-spec-kit/0.1.0/skills/`.
+Sources: local github-spec-kit plugin skills at `~/.codex/plugins/cache/local/github-spec-kit/0.1.0/skills/`.
 
 Confirmed facts:
 
@@ -205,7 +205,7 @@ User Task
 
 ## 4. Orchestrator Routing Matrix
 
-The MVP route table is implemented in [src/core/harness.ts](../src/core/harness.ts).
+The MVP route table is implemented in [src/core/harness.ts](https://github.com/simony-816/briefops/blob/v3.0.0/src/core/harness.ts).
 
 | Task Type | Spec | Plan | Goal Ledger | Findings | Verification | Memory Update |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -223,13 +223,12 @@ The MVP route table is implemented in [src/core/harness.ts](../src/core/harness.
 | Code review | No | Review plan | Optional | Yes | Level 1 or 2 | Known issue if durable |
 | Release preparation | No | Yes | Yes | Yes | Level 4 evidence-based verification | Project state plus handoff |
 
-Minimum useful routing logic:
+BriefOps 3 uses explicit workflow IDs.
 
-1. Use explicit `--type` if the user or agent supplies it.
-2. Otherwise classify by task keywords and repo signals.
-3. Escalate when risk signals appear: production, auth, security, payment, database, dependency, release, UI evidence, large refactor.
-4. De-escalate when scope is documentation, typo, local test repair, or a tightly bounded bug.
-5. Let the agent override the inferred route only by saying why.
+1. Choose an ID from the current request in the host agent. Pass `--type` once. An omitted type with free text returns `needs-intent` with a null route.
+2. Pass the project and worker IDs, mode, action denials, export policy and current evidence state when relevant. Resolve `hold` before making changes.
+3. Keep the effective restrictions on handoffs and retries. No route grants permission for deployment, publication or other side effects.
+4. Compare policy decisions with the same ID across writing systems. Test host comprehension separately without supplying the expected ID.
 
 ## 5. State Model
 
@@ -278,9 +277,9 @@ Markdown vs JSON:
 ### CLI
 
 ```bash
-briefops harness route --task "<task>"
+briefops harness route --type test-repair --compact
 briefops harness route --task "<task>" --type large-feature
-briefops harness route --task "<task>" --json
+briefops harness route --type code-review --json
 briefops harness matrix
 briefops prime --format codex --task "<task>"
 briefops finish --task "<task>" --result "<verified result>"
@@ -546,7 +545,7 @@ Test strategy:
 
 Risks:
 
-- Keyword routing can misclassify tasks. Mitigation: explicit `--type` override and safer escalation rules.
+- The host can supply a wrong ID. Check it against current evidence and preserve independent restrictions.
 - Process creep can make small tasks slow. Mitigation: route matrix defaults small work to light workflow.
 - Verification can become performative. Mitigation: route-specific acceptable evidence.
 - State can become noisy. Mitigation: memory policy and local/private defaults.
@@ -601,10 +600,6 @@ Features:
 
 ## 16. Recommended Next Action
 
-Implement persistent harness state:
-
-```bash
-briefops harness route --task "<task>" --save
-```
+A future `--save` option could persist the output of `briefops harness route --type code-review`. Version 3.0.0 only prints the route.
 
 The saved route should append to `.briefops/harness/routes.jsonl` and create a task-scoped verification checklist. That makes the orchestrator observable without turning the MVP into a heavy workflow engine.

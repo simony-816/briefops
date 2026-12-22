@@ -1,3 +1,5 @@
+export const tokenTrimSuffix = "\n\n[Trimmed to fit token budget.]";
+
 export function estimateTokens(value: string): number {
   if (value.length === 0) {
     return 0;
@@ -18,11 +20,15 @@ export function truncateToTokenBudget(
     return { text: value, trimmed: false };
   }
 
-  const suffix = "\n\n[Trimmed to fit token budget.]";
-  const maxChars = Math.max(1, maxTokens * 4 - suffix.length);
+  const suffix = tokenTrimSuffix;
+  if (maxTokens * 4 < suffix.length) return { text: "…", trimmed: true };
+  const maxChars = maxTokens * 4 - suffix.length;
   const slice = value.slice(0, maxChars);
   const boundary = slice.lastIndexOf("\n") > 80 ? slice.lastIndexOf("\n") : slice.lastIndexOf(" ");
-  const trimmed = slice.slice(0, boundary > 40 ? boundary : maxChars).trimEnd();
+  const cutoff = boundary > 40 ? boundary : maxChars;
+  // A UTF-16 offset may be inside a surrogate pair, a combining sequence or a joined emoji.
+  const cluster = new Intl.Segmenter("und", { granularity: "grapheme" }).segment(value).containing(cutoff);
+  const trimmed = slice.slice(0, cluster?.index ?? cutoff).trimEnd();
 
   return {
     text: `${trimmed}${suffix}`,

@@ -20,7 +20,7 @@ that a maintainer can review them in a few minutes.
 Run only the checks that fit the task:
 
 ```bash
-briefops harness route --task "<task>"
+briefops harness route --type <id> --compact
 briefops prime --format codex --task "<task>" --max-tokens 800
 briefops obs continuity --worker <worker> --task "<task>" --json
 briefops finish --worker <worker> --task "<task>" --result "<result>"

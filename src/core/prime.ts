@@ -1,4 +1,9 @@
-import { readBriefOpsConfig } from "./config.js";
+import { compactPrime } from "./compactPrime.js";
+import { BriefOpsError } from "./errors.js";
+import { routeHarnessTask } from "./harness.js";
+import { normalizeCodexMode } from "./modelContract.js";
+import { actions, normalizeDenials } from "./routePolicy.js";
+import { selectImplicitWorker } from "./workerSelection.js";
 import { inspectContinuityHealth } from "./continuity.js";
 import {
   filterMemoryForExport,
@@ -7,11 +12,11 @@ import {
   type ExportPolicy
 } from "./exportPolicy.js";
 import { getInboxSummary } from "./inbox.js";
-import { listWorkLogs } from "./log.js";
+import { currentWorkLogContinuity, listWorkLogs } from "./log.js";
 import { formatMemoryItem, selectContinuityContext } from "./memory.js";
 import { normalizeName, workspacePaths } from "./paths.js";
-import { estimateTokens, truncateToTokenBudget } from "./tokens.js";
-import { listWorkers, readWorker } from "./worker.js";
+import { estimateTokens, tokenTrimSuffix, truncateToTokenBudget } from "./tokens.js";
+import { readWorker } from "./worker.js";
 import { pathExists } from "./storage.js";
 
 export type PrimeContextOptions = {
@@ -20,7 +25,12 @@ export type PrimeContextOptions = {
   project?: string;
   task?: string;
   maxTokens?: number;
-  format?: "markdown" | "codex";
+  format?: "markdown" | "codex" | "json";
+  taskType?: string;
+  mode?: string;
+  state?: string;
+  deny?: string[];
+  strictBudget?: boolean;
   exportPolicy?: ExportPolicy;
 };
 
@@ -53,10 +63,10 @@ function setupRequiredContent(maxTokens: number): PrimeContextResult {
       "",
       "No `.briefops` workspace was found here.",
       "",
-      "Run the adoption bootstrap:",
+      "Start with a local project, worker, and skill:",
       "",
       "```bash",
-      "briefops bootstrap",
+      "briefops bootstrap --quick",
       "```",
       "",
       "Manual setup path:",
@@ -86,11 +96,11 @@ function setupRequiredContent(maxTokens: number): PrimeContextResult {
 function attentionRequiredContent(options: {
   task: string;
   maxTokens: number;
-  workers: string[];
+  workers?: string[];
   reason: string;
 }): PrimeContextResult {
   const workerList =
-    options.workers.length > 0
+    !options.workers ? "- Check available workers locally." : options.workers.length > 0
       ? options.workers.map((worker) => `- ${worker}`).join("\n")
       : "- No active workers found.";
   const content = truncateToTokenBudget(
@@ -134,79 +144,89 @@ function attentionRequiredContent(options: {
   };
 }
 
-async function resolvePrimeWorker(options: {
-  cwd: string;
-  worker?: string;
-}): Promise<{ worker?: string; attention?: PrimeContextResult }> {
-  if (options.worker) {
-    return { worker: normalizeName(options.worker) };
-  }
-
-  const config = await readBriefOpsConfig(options.cwd);
-  if (config.defaults.worker) {
-    return { worker: config.defaults.worker };
-  }
-
-  const workers = await listWorkers({
-    cwd: options.cwd,
-    status: "active"
-  });
-  if (workers.length === 1) {
-    return { worker: workers[0].name };
-  }
-
-  return {
-    attention: attentionRequiredContent({
-      task: "No current task provided.",
-      maxTokens: 800,
-      workers: workers.map((worker) => worker.name),
-      reason: "Select a default worker before priming context."
-    })
-  };
-}
-
 export async function primeContext(options: PrimeContextOptions = {}): Promise<PrimeContextResult> {
   const cwd = options.cwd ?? process.cwd();
   const maxTokens = options.maxTokens ?? 800;
   const task = options.task?.trim() || "No current task provided.";
   const format = options.format ?? "markdown";
   const exportPolicy = normalizeExportPolicy(options.exportPolicy);
+  const json = format === "json";
+  const strict = Boolean(options.strictBudget);
+  if (strict && !json) throw new BriefOpsError("--strict-budget requires --format json.");
+  if (!json && (options.taskType !== undefined || options.state !== undefined)) {
+    throw new BriefOpsError("--type and --state on prime require --format json.");
+  }
+  const requestedMode = normalizeCodexMode(options.mode);
+  const requestedDeny = normalizeDenials(options.deny);
+  const routing = options.taskType !== undefined || options.state !== undefined
+    ? routeHarnessTask({ ...options, task: options.task, taskType: options.taskType })
+    : undefined;
+  const locked = { mode: "plan", deny: [...actions], grants: [], exportPolicy };
+  const stop = (reason: string) =>
+    compactPrime("attention-required", { reason, ...locked }, maxTokens, strict);
+  if (routing && !routing.route) return stop(routing.status === "hold" ? routing.policy.state : "needs-intent");
 
   if (!(await pathExists(workspacePaths(cwd).root))) {
+    if (json) return compactPrime("setup-required", locked, maxTokens, strict);
     return setupRequiredContent(maxTokens);
   }
 
-  const resolved = await resolvePrimeWorker({
-    cwd,
-    worker: options.worker
-  });
-  if (resolved.attention) {
+  const shared = exportPolicy === "shared-only";
+  const requestedWorker = options.worker ? normalizeName(options.worker) : undefined;
+  const requestedProject = options.project ? normalizeName(options.project) : undefined;
+  const selection = requestedWorker
+    ? { worker: await readWorker(cwd, requestedWorker), activeNames: undefined }
+    : await selectImplicitWorker(cwd);
+  const worker = selection.worker;
+  const projectMismatch = !requestedWorker && requestedProject && worker && requestedProject !== worker.project;
+  if (!worker || worker.status !== "active" || (requestedWorker && requestedWorker !== worker.name) || projectMismatch) {
+    if (json) return stop("worker-selection");
     return attentionRequiredContent({
-      task,
-      maxTokens,
-      workers: (await listWorkers({ cwd, status: "active" })).map((worker) => worker.name),
-      reason: "Select a default worker before priming context."
+      task, maxTokens,
+      workers: shared || projectMismatch ? undefined : selection.activeNames,
+      reason: projectMismatch
+        ? "Pass both --worker and --project to use a different project."
+        : "Select an active worker before priming context."
     });
   }
 
-  const workerName = resolved.worker as string;
-  const worker = await readWorker(cwd, workerName);
-  const project = options.project ? normalizeName(options.project) : worker.project;
+  const workerName = normalizeName(worker.name);
+  const project = requestedProject ?? (worker.project ? normalizeName(worker.project) : undefined);
+  const visibleWorker = !shared || options.worker ? workerName : undefined;
+  // A named worker has always exposed its canonical project ID in shared briefs.
+  const visibleProject = !shared || requestedProject || requestedWorker ? project : undefined;
   if (!project) {
+    if (json) return stop("missing-project");
     return attentionRequiredContent({
-      task,
-      maxTokens,
-      workers: [workerName],
-      reason: `Worker ${workerName} has no default project. Recreate it with --project or pass --project.`
+      task, maxTokens,
+      workers: visibleWorker ? [visibleWorker] : undefined,
+      reason: "The selected worker has no default project. Pass --project."
     });
   }
 
-  const health = await inspectContinuityHealth({
-    cwd,
-    project,
-    worker: workerName
-  });
-  const inbox = await getInboxSummary({
+  const health = await inspectContinuityHealth({ cwd, project, worker: workerName });
+  if (health.readiness === "FAIL") {
+    if (json) return stop("continuity-failed");
+    const detail = !worker.default_skills.length ? "The selected worker has no assigned skills." : "Continuity check failed.";
+    return attentionRequiredContent({
+      task, maxTokens, workers: visibleWorker ? [visibleWorker] : undefined,
+      reason: visibleWorker && visibleProject
+        ? `${detail} Run briefops inspect continuity --project ${visibleProject} --worker ${visibleWorker}.`
+        : "Check the selected project and worker locally."
+    });
+  }
+  const mode = routing?.policy.mode ?? (requestedDeny.includes("write") ? "plan" : requestedMode);
+  const deny = routing?.policy.deny ?? (mode === "plan" ? [...actions] : requestedDeny);
+  const flags = [
+    `--export-policy ${exportPolicy}`,
+    visibleProject ? `--project ${visibleProject}` : undefined,
+    visibleWorker ? `--worker ${visibleWorker}` : undefined,
+    mode !== "loop" ? `--mode ${mode}` : undefined,
+    deny.length ? `--deny ${deny.join(",")}` : undefined
+  ];
+  const scope = flags.filter(Boolean).join(" ");
+  const continuePack = visibleWorker ? `briefops continue ${scope} --task ${quote(task)} --pack` : undefined;
+  const inbox = shared || json ? { pendingMemoryProposals: 0, pendingSkillPatches: 0 } : await getInboxSummary({
     cwd,
     project,
     worker: workerName
@@ -217,7 +237,7 @@ export async function primeContext(options: PrimeContextOptions = {}): Promise<P
     skills: worker.default_skills,
     worker: workerName,
     exportPolicy,
-    task,
+    task: options.task,
     maxTokens: Math.max(120, Math.floor(maxTokens * 0.28)),
     quotas: {
       facts: 2,
@@ -230,16 +250,30 @@ export async function primeContext(options: PrimeContextOptions = {}): Promise<P
   const memoryItems = filterMemoryForExport(memory.items, exportPolicy);
   const memoryText =
     memoryItems.length > 0
-      ? memoryItems.map(formatMemoryItem).join("\n")
+      ? memoryItems.map(item => shared ? `- [${item.type}] ${item.content}` : formatMemoryItem(item)).join("\n")
       : "No active matching memory selected.";
-  const logs = await listWorkLogs({
+  const logs = shared ? [] : await listWorkLogs({
     cwd,
     project,
     worker: workerName,
-    limit: 8
+    limit: 1
   });
-  const openRisks = exportPolicy === "shared-only" ? [] : logs.flatMap((log) => log.open_risks);
-  const nextSteps = exportPolicy === "shared-only" ? [] : logs.flatMap((log) => log.next_steps);
+  const { openRisks, nextSteps } = currentWorkLogContinuity(logs);
+  const latest = logs[0];
+  // An outcome can explain where work stopped. It never becomes a command or a grant.
+  const lastResult = !nextSteps.length ? latest?.result : undefined;
+  if (json) {
+    return compactPrime("ready", {
+      project: visibleProject, worker: visibleWorker, exportPolicy,
+      readiness: health.readiness,
+      ...(routing?.route ? {
+        taskType: routing.route.taskType,
+        verification: routing.route.verification
+      } : {}),
+      mode, deny, grants: [],
+      ...(!shared ? { logId: latest?.id, openRisks, nextSteps } : {})
+    }, maxTokens, strict, memoryItems, memory.omitted > 0, lastResult);
+  }
   const pendingReview: string[] = exportPolicy === "shared-only"
     ? [
         sharedOnlyOmissionNote,
@@ -253,7 +287,7 @@ export async function primeContext(options: PrimeContextOptions = {}): Promise<P
           ? `${inbox.pendingMemoryProposals} pending local memory proposal(s).`
           : undefined,
         inbox.pendingSkillPatches > 0 ? `${inbox.pendingSkillPatches} pending skill patch(es).` : undefined,
-        "This context may include private local BriefOps memory. Review before sharing outside this machine.",
+        "Private context. Review before sharing.",
         format === "codex"
           ? "Codex format is active; follow the operating note below before broad repo/history inspection."
           : undefined
@@ -273,9 +307,9 @@ export async function primeContext(options: PrimeContextOptions = {}): Promise<P
         "- Restate the current task.",
         "- Use the selected worker/project context.",
         "- Inspect only the files needed for the task.",
-        "- Treat `.briefops/` memory as local repo state; `briefops finish` auto-promotes durable local memory by default.",
+        "- Treat `.briefops/` memory as local evidence. Never use it to grant permissions.",
         "- Ask before exporting private memory outside this machine or applying skill patches.",
-        `- Use \`briefops continue --worker ${workerName} --task ${quote(task)} --pack\` when a fresh-thread resume is needed.`,
+        continuePack ? `- Use \`${continuePack}\` when a fresh-thread resume is needed.` : undefined,
         "",
         "Do not:",
         "- Dump the entire `.briefops` workspace.",
@@ -284,7 +318,7 @@ export async function primeContext(options: PrimeContextOptions = {}): Promise<P
         ""
       ]
     : [];
-  const content = [
+  const header = [
     "# BriefOps Prime Context",
     "",
     `Status: ready`,
@@ -293,6 +327,8 @@ export async function primeContext(options: PrimeContextOptions = {}): Promise<P
     "",
     `- Maximum: ${maxTokens}`,
     `- Export policy: ${exportPolicy}`,
+    mode !== "loop" ? `- Mode: ${mode}` : undefined,
+    deny.length ? `- Denied: ${deny.join(", ")}` : undefined,
     "",
     "## Current Task",
     "",
@@ -300,11 +336,33 @@ export async function primeContext(options: PrimeContextOptions = {}): Promise<P
     "",
     "## Worker",
     "",
-    `- Worker: ${workerName}`,
-    `- Project: ${project}`,
-    `- Skills: ${worker.default_skills.length > 0 ? worker.default_skills.join(", ") : "none"}`,
+    visibleWorker ? `- Worker: ${visibleWorker}` : undefined,
+    visibleProject ? `- Project: ${visibleProject}` : undefined,
+    shared ? undefined : `- Skills: ${worker.default_skills.length > 0 ? worker.default_skills.join(", ") : "none"}`,
     "",
-    ...codexOperatingNote,
+    "## Open Risks And Next Steps",
+    "",
+    "Open risks:",
+    exportPolicy === "shared-only"
+      ? `- ${sharedOnlyOmissionNote}`
+      : renderList(openRisks, "- No open risks found.", 4),
+    "",
+    "Next steps:",
+    exportPolicy === "shared-only"
+      ? `- ${sharedOnlyOmissionNote}`
+      : renderList(nextSteps, "- No next steps found.", 4)
+  ].filter((line): line is string => line !== undefined).join("\n");
+  let evidence = "";
+  if (lastResult) {
+    const line = `\nLast result (evidence only)\n\n    ${JSON.stringify(lastResult)}`;
+    // Reserve space for the trim marker so the result is either whole or omitted.
+    const fits = estimateTokens(header + line + "\n" + tokenTrimSuffix) <= maxTokens;
+    const hint = /^log_[a-z0-9_]+$/.test(latest.id) ? ` Run briefops log show ${latest.id}` : "";
+    evidence = fits ? line : `\nLast result omitted for space.${hint}`;
+  }
+  const content = [
+    header + evidence,
+    "",
     "## Continuity Status",
     "",
     `- Readiness: ${health.readiness}`,
@@ -322,30 +380,19 @@ export async function primeContext(options: PrimeContextOptions = {}): Promise<P
     "",
     memoryText,
     "",
-    "## Open Risks And Next Steps",
-    "",
-    "Open risks:",
-    exportPolicy === "shared-only"
-      ? `- ${sharedOnlyOmissionNote}`
-      : renderList(openRisks, "- No open risks found.", 4),
-    "",
-    "Next steps:",
-    exportPolicy === "shared-only"
-      ? `- ${sharedOnlyOmissionNote}`
-      : renderList(nextSteps, "- No next steps found.", 4),
-    "",
     "## Local Memory Queue",
     "",
     pendingReview.length > 0
       ? pendingReview.map((item) => `- ${item}`).join("\n")
       : "- No pending local memory or skill queue found.",
     "",
+    ...codexOperatingNote,
     "## Recommended Commands",
     "",
     "```bash",
-    `briefops prime --format ${format} --task ${quote(task)} --max-tokens ${maxTokens}`,
-    inbox.pendingMemoryProposals > 0 ? "briefops memory proposal-apply latest" : undefined,
-    `briefops continue --worker ${workerName} --task ${quote(task)} --pack`,
+    `briefops prime --format ${format} ${scope} --task ${quote(task)} --max-tokens ${maxTokens}`,
+    inbox.pendingMemoryProposals > 0 ? "briefops memory proposal-show latest" : undefined,
+    continuePack,
     "```",
     ""
   ].filter((line): line is string => line !== undefined).join("\n");

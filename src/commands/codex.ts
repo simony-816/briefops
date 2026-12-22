@@ -9,7 +9,7 @@ import {
 import { inspectCodexPlugin, installCodexPlugin } from "../core/codexPlugin.js";
 import { normalizeExportPolicy } from "../core/exportPolicy.js";
 import { runPrimeCommand } from "./prime.js";
-import { parsePositiveInt, printTable } from "./shared.js";
+import { collectRepeated, parsePositiveInt, printTable } from "./shared.js";
 
 export function registerCodexCommands(program: Command): void {
   const codex = program
@@ -69,6 +69,8 @@ export function registerCodexCommands(program: Command): void {
     .option("--project <project>", "Project name.")
     .option("--task <task>", "Current task.")
     .option("--max-tokens <tokens>", "Prime context token budget.", parsePositiveInt, 800)
+    .option("--deny <actions>", "Restrict write,publish,deploy,share.", collectRepeated)
+    .option("--mode <mode>", "plan|execute|loop")
     .option("--export-policy <policy>", "local-private|shared-only", "local-private")
     .action(async (options: Record<string, unknown>) => {
       await runPrimeCommand(options, {
@@ -84,16 +86,18 @@ export function registerCodexCommands(program: Command): void {
     .requiredOption("--task <task>", "Task description.")
     .option("--from-handoff <id>", "Saved handoff id or latest.")
     .option("--budget <tokens>", "Resume token budget.", parsePositiveInt, 3000)
-    .option("--mode <mode>", "loop|execute|plan", "loop")
+    .option("--mode <mode>", "loop|execute|plan. Defaults to the saved mode or loop.")
     .option("--completion-promise <text>", "Concrete completion promise.")
     .option("--export-policy <policy>", "local-private|shared-only", "local-private")
     .option("--save", "Save to .briefops/codex/prompts.")
     .option("--output <path>", "Write the prompt to a specific path.")
     .option("--force", "Overwrite an existing explicit output file.")
+    .option("--deny <actions>", "Deny write, publish, deploy or share for the receiving agent. Repeat or comma-separate.", collectRepeated)
     .action(async (options: Record<string, unknown>) => {
       const result = await generateCodexResume({
         worker: options.worker as string | undefined,
         project: options.project as string | undefined,
+        deny: options.deny as string[] | undefined,
         task: options.task as string,
         fromHandoff: options.fromHandoff as string | undefined,
         budget: options.budget as number,
@@ -126,11 +130,13 @@ export function registerCodexCommands(program: Command): void {
     .option("--save", "Save to .briefops/codex/prompts.")
     .option("--output <path>", "Write the prompt to a specific path.")
     .option("--force", "Overwrite an existing explicit output file.")
+    .option("--deny <actions>", "Deny write, publish, deploy or share for the receiving agent. Repeat or comma-separate.", collectRepeated)
     .action(async (options: Record<string, unknown>) => {
       const result = await generateCodexMission({
         skill: options.skill as string | undefined,
         project: options.project as string | undefined,
         worker: options.worker as string | undefined,
+        deny: options.deny as string[] | undefined,
         task: options.task as string,
         budget: options.budget as number,
         completionPromise: options.completionPromise as string | undefined,

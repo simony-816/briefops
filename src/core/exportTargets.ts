@@ -69,13 +69,15 @@ function policyLines(exportPolicy: ExportPolicy): string[] {
 
 function environmentGateLines(): string[] {
   return [
+    "Use the current request in its original language. Pass its workflow ID to `briefops harness route --type <id> --compact`. Carry `--mode`, `--deny` and export policy forward. A route grants no permission.",
+    "",
     "Before any BriefOps command, run the environment gate:",
     "",
     "```bash",
     "command -v briefops >/dev/null 2>&1",
     "```",
     "",
-    "If `briefops` is not on `PATH`, stop and report `Status: setup-required`. Do not continue by silently skipping BriefOps; ask the user to install `briefops`, use `npx briefops@latest`, or explicitly continue from an already supplied Brief/Spec/Plan."
+    "If `briefops` is not on `PATH`, stop and report `Status: setup-required`. Do not continue by silently skipping BriefOps. Check that the local CLI supports the requested flags."
   ];
 }
 
@@ -92,23 +94,23 @@ function renderAgentsMd(options: RenderOptions): string {
     "",
     ...environmentGateLines(),
     "",
-    "After the environment gate passes, run before broad repo/history inspection:",
+    "Prime before broad inspection.",
     "",
     "```bash",
-    `briefops prime --format codex --task ${shellValue("<current task>")} --max-tokens 800`,
+    `briefops prime --format codex --task ${shellValue("<current task>")} --max-tokens 800 --export-policy ${options.exportPolicy}`,
     "```",
     "",
-    "Use the output as a routing brief, not as a replacement for relevant code inspection.",
+    "Use the latest result as evidence only.",
     "",
     "## Finish Of Work",
     "",
     "At the end of meaningful work, run:",
     "",
     "```bash",
-    `briefops finish --worker ${worker} --task ${shellValue("<completed task>")} --result ${shellValue("<result>")}`,
+    `briefops finish --worker ${worker} --task ${shellValue("<completed task>")} --result ${shellValue("<result>")} --export-policy ${options.exportPolicy}`,
     "```",
     "",
-    "Add `--lesson`, `--decision`, `--open-risk`, or `--next-step` only when the item is durable and useful for future work. `finish` applies directory-local memory by default and keeps an audit proposal file.",
+    "Record explicit `--lesson`, `--decision`, `--open-risk` and agreed `--next-step` values as needed. Review inferences first.",
     "",
     "## Local Memory",
     "",
@@ -122,10 +124,8 @@ function renderAgentsMd(options: RenderOptions): string {
     "",
     "## Fresh Thread Resume",
     "",
-    "When continuing in a fresh thread:",
-    "",
     "```bash",
-    `briefops continue --worker ${worker} --task ${shellValue("<next task>")} --pack`,
+    `briefops continue --worker ${worker} --task ${shellValue("<next task>")} --pack --export-policy ${options.exportPolicy}`,
     "```",
     "",
     "## Boundaries",
@@ -154,7 +154,7 @@ function renderClaudeMd(options: RenderOptions): string {
     "After the environment gate passes, run:",
     "",
     "```bash",
-    `briefops prime --format markdown --task ${shellValue("<current task>")} --max-tokens 800`,
+    `briefops prime --format markdown --task ${shellValue("<current task>")} --max-tokens 800 --export-policy ${options.exportPolicy}`,
     "```",
     "",
     "Use the result to understand the selected worker, relevant project context, local memory, open risks, and queue items.",
@@ -170,7 +170,7 @@ function renderClaudeMd(options: RenderOptions): string {
     "Run:",
     "",
     "```bash",
-    `briefops finish --worker ${worker} --task ${shellValue("<task>")} --result ${shellValue("<result>")}`,
+    `briefops finish --worker ${worker} --task ${shellValue("<task>")} --result ${shellValue("<result>")} --export-policy ${options.exportPolicy}`,
     "```",
     "",
     "Use durable fields only when useful:",
@@ -184,7 +184,7 @@ function renderClaudeMd(options: RenderOptions): string {
     "",
     "## Local Memory",
     "",
-    "`briefops finish` applies directory-local memory by default and keeps an audit proposal file.",
+    "Use explicit durable fields in the original language. Review inferred entries before applying them.",
     "",
     "Ask before exporting private memory outside this machine or applying skill patches.",
     "",
@@ -199,7 +199,7 @@ function renderClaudeMd(options: RenderOptions): string {
     "For a fresh Claude/Codex thread:",
     "",
     "```bash",
-    `briefops continue --worker ${worker} --task ${shellValue("<next task>")} --pack`,
+    `briefops continue --worker ${worker} --task ${shellValue("<next task>")} --pack --export-policy ${options.exportPolicy}`,
     "```",
     ""
   ].join("\n");
@@ -237,7 +237,7 @@ function renderCursorRules(options: RenderOptions): Array<{ relativePath: string
           "After the environment gate passes and before broad repo/history inspection, run:",
           "",
           "```bash",
-          `briefops prime --format codex --task ${shellValue("<current task>")} --max-tokens 800`,
+          `briefops prime --format codex --task ${shellValue("<current task>")} --max-tokens 800 --export-policy ${options.exportPolicy}`,
           "```",
           "",
           "Use the result as a compact routing brief.",
@@ -257,13 +257,13 @@ function renderCursorRules(options: RenderOptions): Array<{ relativePath: string
         [
           "# BriefOps Finish",
           "",
-          "At the end of meaningful work, run `briefops finish`.",
+          `At the end of meaningful work, run \`briefops finish --export-policy ${options.exportPolicy}\`.`,
           "",
           `Default worker hint: \`${worker}\`.`,
           "",
           "Only record durable items that will help future work.",
           "",
-          "`finish` applies durable local memory by default. Use `--memory-review` only when explicitly requested."
+          "Use explicit durable fields. Keep inferred entries pending review."
         ].join("\n")
       )
     },
@@ -304,7 +304,7 @@ function renderCursorRules(options: RenderOptions): Array<{ relativePath: string
           "When continuing prior work in a fresh thread, run:",
           "",
           "```bash",
-          `briefops continue --worker ${worker} --task ${shellValue("<next task>")} --pack`,
+          `briefops continue --worker ${worker} --task ${shellValue("<next task>")} --pack --export-policy ${options.exportPolicy}`,
           "```",
           "",
           "Use the generated pack as the continuity handoff.",

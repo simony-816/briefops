@@ -1,4 +1,4 @@
-import { listWorkLogs } from "./log.js";
+import { currentWorkLogContinuity, listWorkLogs } from "./log.js";
 import { listMemory } from "./memory.js";
 import { memoryCategories, skillFilePath } from "./paths.js";
 import { readProject } from "./project.js";
@@ -72,8 +72,7 @@ export async function inspectContinuityHealth(options: {
     worker: options.worker,
     limit: Number.MAX_SAFE_INTEGER
   });
-  const openRisks = logs.flatMap((log) => log.open_risks);
-  const nextSteps = logs.flatMap((log) => log.next_steps);
+  const { openRisks, nextSteps } = currentWorkLogContinuity(logs);
   const fail = !projectOk || !workerOk || skills.length === 0;
   const warn = !fail && (
     missingSkills.length > 0 ||

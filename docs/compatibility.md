@@ -1,8 +1,24 @@
-# BriefOps 2.2.0 Compatibility Policy
+# BriefOps 3.0.0 Compatibility Policy
 
 BriefOps follows semantic versioning for the public CLI and local file formats.
 
-## Stable In 2.2.x
+## Upgrading from 2.x
+
+**Update automated callers before upgrading.** The host selects the workflow from the current request. In version 3, `briefops harness route --task "Review this PR" --json` returns `status: "needs-intent"` and `route: null`. Use a workflow ID from the matrix.
+
+```bash
+briefops harness matrix
+briefops harness route --type code-review --task "Review this PR" --json
+```
+
+Read the route only when `status` is `routed`. A `hold` indicates an unresolved state. Compact output omits the task text and returns `taskType`, policy and verification details. Preserve the effective mode, denied actions and export policy across handoffs. A workflow never grants permission to act. For local context without a workflow, use `briefops prime --format json` without `--type`.
+
+- **Existing workspaces** keep their schema, logs and memory. Use the matching 3.0.0 CLI and Codex plugin. Review any local edits before refreshing generated guidance. `bootstrap --quick` is for new workspaces.
+- **Worker selection** uses the selected active worker or the sole active worker when no default exists. Pass both `--project` and `--worker` for a different project. Use `briefops log add` to write an unscoped log without automatic selection.
+- **Local context** can include `lastResult` when the newest matching entry has no next step. Treat it as evidence only. For long results, use the exact `logId` for a local lookup. Shared-only output excludes these fields.
+- **Memory** uses explicit durable fields by default. Review inferred suggestions before applying them. Older clients cannot enforce the new restrictions.
+
+## Stable In 3.x
 
 - Public commands documented in `README.md`.
 - `.briefops/` source file formats documented in `docs/file-format.md`.
@@ -39,9 +55,9 @@ Breaking changes require a new major version. Examples:
 
 ## Workspace Version Support
 
-New 1.0 workspaces write `version: 1.0.0` in `.briefops/config.yaml`.
+New workspaces write `version: 1.0.0` in `.briefops/config.yaml`.
 
-BriefOps 2.2.0 keeps the workspace schema at `1.0.0` and can read legacy `0.x` workspace configs on a best-effort compatibility basis. Future unsupported workspace schema major versions fail with an explicit upgrade error instead of silently reading incompatible data.
+BriefOps 3.0.0 keeps the workspace schema at `1.0.0` and can read legacy `0.x` workspace configs on a best-effort compatibility basis. Future unsupported workspace schema major versions fail with an explicit upgrade error instead of silently reading incompatible data.
 
 ## Migration Policy
 
