@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.1.0
+
+### Keep your tools. Keep your context.
+
+- Start with `briefops setup`. It creates a local profile and keeps your editor configuration intact. Preview changes with `--dry-run`.
+- Choose one optional instruction file with `setup --tool claude-code`, `codex`, `cursor` or `antigravity`. Repeated setup keeps identical files and reports conflicts before writing. Existing custom profiles stay in place.
+- Preview a manual Antigravity IDE rule with `briefops export antigravity-rules --stdout`. The generated instructions request a shared brief. Review private follow-ups locally before pasting them. Check discovery in your editor.
+- Follow a payment retry example in the [README](README.md) or explore the [CLI guide](docs/cli-guide.md). Existing `bootstrap` and `export all` workflows keep their prior behavior. No data migration is required.
+
 ## 3.0.0 - 2026-12-22
 
 ### Upgrade from 2.x

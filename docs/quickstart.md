@@ -17,19 +17,34 @@ npm run build
 npm test
 ```
 
-## Start a new workspace
+## Start a new workspace with any coding tool
 
-In a new directory, create an active worker and save your first result.
+In a new directory, create an active worker and save your first result. BriefOps 3.1 creates `.briefops/` and updates `.gitignore` if needed. No editor files are required. On 3.0, replace `briefops setup` with `briefops bootstrap --quick --no-codex --no-plugin`.
 
 ```bash
-briefops bootstrap --quick
+briefops setup
 briefops finish --task "Check retries" --result "Retries passed. Refunds remain open."
 briefops prime --format json --mode plan
 ```
 
-Look for project `local`, worker `default`, the recorded `lastResult` and an empty `nextSteps` list. Add `--next-step` to a later `finish` when you have a specific follow-up. For an existing workspace, run `briefops worker list` and choose your worker. See the [migration guide](compatibility.md) when upgrading from 2.x.
+Look for project `local`, worker `default`, the recorded `lastResult` and an empty `nextSteps` list. Add `--next-step` to a later `finish` when you have a specific follow-up. Run `briefops prime --format markdown` to get a brief for your next chat. Review it before pasting. See [tool integrations](integrations/harnesses.md) for optional instructions.
+
+For an existing workspace, run `briefops worker list` and choose your worker. See the [migration guide](compatibility.md) when upgrading from 2.x.
+
+## Optional project instructions in 3.1
+
+With the default profile, preview just the integration you want. For example, to prepare an Antigravity IDE rule, run the preview first and inspect it.
+
+```bash
+briefops setup --tool antigravity --dry-run
+briefops setup --tool antigravity
+```
+
+The second command writes a manual rule. Confirm it appears in your editor before using it. The other choices are `claude-code`, `codex` and `cursor`. If an existing file conflicts, keep it and copy selected instructions from the preview. The instructions request shared output. For private decisions, review `briefops prime` yourself.
 
 ## Custom Codex setup
+
+For a new workspace that should include Codex support, use `briefops bootstrap --quick` without the two opt-out flags. This installs a local plugin bundle and adds guidance when `AGENTS.md` is absent. On a repeat, the quick command preserves the active starter profile and skips installation. Use the [Codex setup instructions](integrations/harnesses.md#codex-app-and-codex-cli) to add the integration later.
 
 Start a fresh thread with the BriefOps environment gate:
 

@@ -72,9 +72,24 @@ Confirm:
 - `.briefops/` is ignored or intentionally curated.
 - `npm pack --dry-run` includes assets/readme, docs, examples, plugins, dist, README, LICENSE, SECURITY, CONTRIBUTING, CODE_OF_CONDUCT, and CHANGELOG.
 
+## Editor verification
+
+Use disposable projects and synthetic data. Run the README example against a clean install of the packed CLI. Check that an empty project receives no editor files and that a fresh process recalls the saved decision and next step only in local output. Verify shared output includes an exportable test fact.
+
+For each editor, record the app version and whether it discovers the instructions, respects opt-in use, and offers a Markdown fallback when the CLI is unavailable. A generated file alone does not establish that an editor loaded it.
+
+| Editor | Setup option | Manual check |
+| --- | --- | --- |
+| Claude Code | `--tool claude-code` | Verify `CLAUDE.md` in a new session. |
+| Codex | `--tool codex` | Verify `AGENTS.md` without a required plugin. |
+| Cursor | `--tool cursor` | Check that the new rule is optional. |
+| Antigravity IDE | `--tool antigravity` | Confirm rule discovery, explicit @ activation and an unaffected unrelated chat. Check existing `AGENTS.md` and `GEMINI.md` for overlap. |
+
+Request a shared handoff and verify no private test marker appears. Review local output separately, paste an approved excerpt in a second tool and ask it to explain the decision. Record the actual answer and the next action. Limit published claims to tested behavior. Keep Markdown instructions if the editor path is unavailable.
+
 ## Prepare the exact artifact
 
-Run `npm pack` from the verified source tree. Install the resulting tarball in a clean directory. Check the installed CLI and plugin versions, run the smoke test above, then run `npm publish ./briefops-3.0.0.tgz --dry-run` from the artifact directory. Record the SHA-256 digest.
+Run `npm pack` from the verified source tree. Install the resulting tarball in a clean directory. Check the installed CLI and plugin versions, run the smoke test above, then run `npm publish ./briefops-3.1.0.tgz --dry-run` from the artifact directory. Record the SHA-256 digest.
 
 ## Maintainer publication
 
