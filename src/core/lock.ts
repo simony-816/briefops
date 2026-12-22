@@ -138,11 +138,14 @@ export async function withWorkspaceLock<T>(
   await ensureDirectory(path.dirname(filePath));
   const start = Date.now();
 
-  while (true) {
-    await inspectManagedPath(filePath, "file");
-    // Cover creation itself, but allow an interrupt while waiting on another owner.
-    protectWrites();
-    try {
+  // Keep one handler across retries. A queued signal can be lost when the
+  // listener is removed and reinstalled between attempts on a busy lock.
+  const nested = protectedWrites > 0;
+  protectWrites();
+  try {
+    while (true) {
+      await inspectManagedPath(filePath, "file");
+      if (interrupted && !nested) throw new BriefOpsError("Interrupted while waiting for a workspace lock.");
       const lock = await tryAcquireLock(filePath, name);
       if (lock) {
         try {
@@ -151,14 +154,14 @@ export async function withWorkspaceLock<T>(
           await removeLock(filePath, lock);
         }
       }
-    } finally {
-      restoreSignals();
+      if (await removeStaleLock(filePath, options.staleMs ?? defaultStaleMs)) continue;
+      if (Date.now() - start >= (options.timeoutMs ?? defaultTimeoutMs)) {
+        throw new BriefOpsError(`BriefOps workspace lock is already held: ${name}`);
+      }
+      await delay(10);
     }
-    if (await removeStaleLock(filePath, options.staleMs ?? defaultStaleMs)) continue;
-    if (Date.now() - start >= (options.timeoutMs ?? defaultTimeoutMs)) {
-      throw new BriefOpsError(`BriefOps workspace lock is already held: ${name}`);
-    }
-    await delay(10);
+  } finally {
+    restoreSignals();
   }
 }
 

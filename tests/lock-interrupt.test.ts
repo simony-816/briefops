@@ -48,6 +48,11 @@ describe("workspace lock lifetime", { timeout: 30_000 }, () => {
         const original = await readFile(file, "utf8");
         const script = `
           import { withWorkspaceLock } from ${JSON.stringify(lockModule)};
+          // Reinstalling a listener on each retry can swallow a queued signal.
+          let registrations = 0;
+          process.on("newListener", name => {
+            if (name === "SIGINT" && ++registrations > 1) throw new Error("signal handler churn");
+          });
           setTimeout(() => process.kill(process.pid, "SIGINT"), 100);
           await withWorkspaceLock({ name: "workflow", timeoutMs: 2000 }, async () => process.exit(42));
         `;
