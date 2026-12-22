@@ -63,7 +63,9 @@ export async function gitProtection(cwd: string): Promise<"tracked" | "ignored" 
     if (stdout.length > 0) return "tracked";
   } catch (error) {
     const failure = error as { code?: number; stderr?: string };
-    if (failure.code === 128 && failure.stderr?.startsWith("fatal: not a git repository (or any")) {
+    // On macOS the Git launcher can print Xcode warnings before Git's own diagnostic.
+    const diagnostic = failure.stderr?.trimEnd().split(/\r?\n/).at(-1);
+    if (failure.code === 128 && diagnostic?.startsWith("fatal: not a git repository (or any")) {
       return (await outsideRepository(cwd)) ? "outside" : "unknown";
     }
     return "unknown";
