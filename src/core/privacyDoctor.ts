@@ -49,7 +49,7 @@ async function outsideRepository(cwd: string): Promise<boolean> {
   }
 }
 
-async function gitProtection(cwd: string): Promise<"tracked" | "ignored" | "exposed" | "outside" | "unknown"> {
+export async function gitProtection(cwd: string): Promise<"tracked" | "ignored" | "exposed" | "outside" | "unknown"> {
   // A Git hook or an outer process may have selected a different repository or index.
   if (["GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"].some((key) => process.env[key])) {
     return "unknown";
@@ -78,7 +78,7 @@ async function gitProtection(cwd: string): Promise<"tracked" | "ignored" | "expo
 }
 
 // Outside a repository we can only report whether a local rule is present.
-function hasLocalRule(raw: string): boolean {
+export function hasLocalRule(raw: string): boolean {
   const rule = raw.split(/\r?\n/).reverse().find((line) => /^!?\/?\.briefops\/? *$/.test(line));
   return Boolean(rule && !rule.startsWith("!"));
 }
