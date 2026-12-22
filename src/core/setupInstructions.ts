@@ -1,4 +1,4 @@
-import { toolFiles, type SetupFile } from "./setupFiles.js";
+import { toolFiles, type SetupFile, type SetupTool } from "./setupFiles.js";
 
 function guidance(format: "markdown" | "codex"): string {
   return [
@@ -33,4 +33,12 @@ export function renderAntigravityRule(): SetupFile {
       guidance("markdown")
     ].join("\n")
   };
+}
+
+export function renderSetupInstructions(tool: SetupTool): SetupFile {
+  if (tool === "antigravity") return renderAntigravityRule();
+  const header = tool === "cursor"
+    ? "---\ndescription: Use only for a requested BriefOps handoff\nalwaysApply: false\n---\n\n"
+    : "";
+  return { relativePath: toolFiles[tool], content: header + guidance(tool === "codex" ? "codex" : "markdown") };
 }
