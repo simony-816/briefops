@@ -25,6 +25,8 @@ describe("selected setup instructions", { timeout: 30_000 }, () => {
       expect(preview).toContain(content.trim());
       expect(content).toContain(`briefops prime --format ${format} --mode plan --export-policy shared-only`);
       expect(content).toContain("briefops finish --export-policy shared-only --mode plan");
+      expect(content).toContain("one factual sentence");
+      expect(content).toContain("Never approve drafts yourself");
       expect(content).not.toContain("stop and report");
       if (tool === "cursor") expect(content).toContain("alwaysApply: false");
       if (tool === "antigravity") expect((await cli(cwd, "export", "antigravity-rules", "--stdout")).stdout).toBe(content);

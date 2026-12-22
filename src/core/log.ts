@@ -13,6 +13,7 @@ export type AddWorkLogOptions = {
   project?: string;
   skill?: string;
   worker?: string;
+  capture?: WorkLog["capture"];
   task: string;
   result: string;
   lessons?: string[];
@@ -54,7 +55,11 @@ export function currentWorkLogContinuity(logs: WorkLog[]): CurrentWorkLogContinu
 // Project history for a resume without changing the cached source records.
 // Strip old instructions before relevance scoring can reorder the logs.
 export function logsForResume(logs: WorkLog[]): WorkLog[] {
-  return logs.map((log, index) => index === 0 ? log : { ...log, open_risks: [], next_steps: [] });
+  return logs.map((log, index) => {
+    // A summary's draft fields enter a handoff only through approved memory.
+    const entry = log.capture === "summary" ? { ...log, lessons: [], decisions: [], incidents: [] } : log;
+    return index === 0 ? entry : { ...entry, open_risks: [], next_steps: [] };
+  });
 }
 
 export async function addWorkLog(options: AddWorkLogOptions): Promise<{ path: string; log: WorkLog }> {
@@ -73,6 +78,7 @@ export async function addWorkLog(options: AddWorkLogOptions): Promise<{ path: st
     project,
     skill,
     worker,
+    capture: options.capture,
     task: options.task.trim(),
     result: options.result.trim(),
     lessons: options.lessons ?? [],

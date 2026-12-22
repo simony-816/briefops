@@ -19,6 +19,7 @@ import {
 import { isNoSkillPatchCandidatesError, proposeSkillPatch } from "./patch.js";
 import { writeGeneratedOutput } from "./output.js";
 import { normalizeName, projectFilePath, slugForFilename, workspacePaths } from "./paths.js";
+import { readProject } from "./project.js";
 import { pathExists } from "./storage.js";
 import { selectImplicitWorker } from "./workerSelection.js";
 import { readWorker, refreshWorkerSummary } from "./worker.js";
@@ -149,6 +150,13 @@ function normalizeImportance(value?: string): "trivial" | "normal" | "durable" |
 
 export async function finishWork(options: FinishWorkOptions): Promise<FinishWorkResult> {
   const cwd = options.cwd ?? process.cwd();
+  const summary = options.capture === "summary";
+  if (summary && !(await pathExists(workspacePaths(cwd).root))) {
+    throw new BriefOpsError("No workspace here. Run briefops setup in your project first.");
+  }
+  if (options.proposeSkillPatch && !options.skill) {
+    throw new BriefOpsError("Skill patch proposal requires --skill.");
+  }
   const { mode, deny } = handoffPolicy(options);
   const exportPolicy = normalizeExportPolicy(options.exportPolicy);
   return withWorkspaceLock({ cwd, name: "workflow" }, async () => {
@@ -160,6 +168,7 @@ export async function finishWork(options: FinishWorkOptions): Promise<FinishWork
     const importance = normalizeImportance(options.importance);
     let missingSkills = false;
     let unavailableWorker = false;
+    let unresolvedProfile = false;
     if (worker) {
       try {
         const profile = await readWorker(cwd, worker);
@@ -181,7 +190,7 @@ export async function finishWork(options: FinishWorkOptions): Promise<FinishWork
         );
       }
     } else {
-      const { worker: selected } = await selectImplicitWorker(cwd);
+      const { worker: selected, activeNames, hasDefaults } = await selectImplicitWorker(cwd);
       // A project-only finish may never borrow a worker from a different project.
       if (selected?.project && (!project || project === selected.project) &&
           await pathExists(projectFilePath(cwd, selected.project))) {
@@ -189,10 +198,19 @@ export async function finishWork(options: FinishWorkOptions): Promise<FinishWork
         project = selected.project;
         missingSkills = selected.default_skills.length === 0;
       } else {
+        unresolvedProfile = Boolean(selected || activeNames.length || hasDefaults);
         warnings.push(
           "No matching active worker and project. This log cannot be resumed by worker. " +
           "Run finish again with --worker and --project to save a scoped entry."
         );
+      }
+    }
+    if (summary) {
+      // A short save promises a resumable handoff. Never guess a profile or create an orphan log.
+      const target = project && worker && !missingSkills && !unavailableWorker
+        ? await readProject(cwd, project).catch(() => undefined) : undefined;
+      if (!target || target.data.name !== project) {
+        throw new BriefOpsError("Nothing saved. Run briefops worker list and select an active profile with --worker and --project.");
       }
     }
     const logResult = await addWorkLog({ ...options, cwd, project, worker });
@@ -201,8 +219,13 @@ export async function finishWork(options: FinishWorkOptions): Promise<FinishWork
     let memoryProposalStatus: FinishWorkResult["memoryProposalStatus"];
     let memoryCreated: number | undefined;
     let memorySkipped: number | undefined;
-    if (options.noMemoryProposal) {
-      warnings.push("Memory proposal skipped by --no-memory-proposal.");
+    const summaryOnly = summary && ![options.lessons, options.decisions, options.incidents, options.openRisks]
+      .some(fields => fields?.some(item => item.trim()));
+    // A plain init can intentionally use global memory. A failed profile selection cannot.
+    if (!project && (worker || unresolvedProfile) && !options.noMemoryProposal) {
+      warnings.push("Memory skipped to avoid saving across projects. Choose a worker before recording memory.");
+    } else if (options.noMemoryProposal || summaryOnly) {
+      if (!summary) warnings.push("Memory proposal skipped by --no-memory-proposal.");
     } else if (importance === "trivial") {
       warnings.push("Trivial work is not proposed as durable memory.");
     } else {
@@ -210,14 +233,14 @@ export async function finishWork(options: FinishWorkOptions): Promise<FinishWork
         const memoryProposal = await proposeMemoryForFinish({
           cwd,
           log: logResult.log,
-          includeSuggestions: Boolean(options.memoryReview || options.applyInferredMemory),
+          includeSuggestions: !summary && Boolean(options.memoryReview || options.applyInferredMemory),
           incidentResult: importance === "incident"
         });
         memoryProposalId = memoryProposal.proposal.id;
         memoryProposalPath = memoryProposal.path;
         memoryProposalStatus = memoryProposal.proposal.status;
         const hasInferredMemory = memoryProposal.proposal.items.some((item) => item.origin === "inferred");
-        if (options.memoryReview || (hasInferredMemory && !options.applyInferredMemory)) {
+        if (summary || options.memoryReview || (hasInferredMemory && !options.applyInferredMemory)) {
           if (options.memoryReview) warnings.push("Memory left as a review proposal by --memory-review.");
           if (hasInferredMemory && !options.applyInferredMemory) warnings.push("Inferred memory requires review; use --apply-inferred-memory to apply it explicitly.");
         } else {
@@ -233,16 +256,15 @@ export async function finishWork(options: FinishWorkOptions): Promise<FinishWork
         if (!isNoMemoryProposalCandidatesError(error)) {
           throw error;
         }
-        warnings.push(importance === "durable"
-          ? "Durable finish requested, but no durable memory fields were provided."
-          : "No durable memory proposal candidates found.");
+        if (importance === "durable") {
+          warnings.push("Durable finish requested, but no durable memory fields were provided.");
+        } else if (options.memoryReview || options.applyInferredMemory) {
+          warnings.push("No durable memory proposal candidates found.");
+        }
       }
     }
     let skillPatchId: string | undefined;
     let skillPatchPath: string | undefined;
-    if (options.proposeSkillPatch && !options.skill) {
-      throw new BriefOpsError("Skill patch proposal requires --skill.");
-    }
     if (options.proposeSkillPatch && options.skill) {
       try {
         const patch = await proposeSkillPatch({
@@ -269,22 +291,29 @@ export async function finishWork(options: FinishWorkOptions): Promise<FinishWork
       })).path;
     }
 
-    // A shared recommendation must not echo the local task or its raw next steps.
-    const nextTask = options.continueTask?.trim() || (shared
+    // Even the presence of a private next step must not affect a shared recommendation.
+    const nextTask = options.continueTask?.trim() ||
+      (shared ? undefined : logResult.log.next_steps.find(step => step.trim()));
+    const reviewTask = shared
       ? "Review the shared handoff and confirm the intended task."
-      : logResult.log.next_steps.find(step => step.trim()));
-    // A completed task is evidence. Without an explicit next action, only inspect it.
-    const inspectResult = !nextTask;
+      : "Review the last result and confirm what to do next.";
     let nextCommand = followupCommand({
-      prime: inspectResult,
+      prime: !nextTask && !shared,
       exportPolicy: options.exportPolicy === undefined ? undefined : exportPolicy,
-      mode: inspectResult ? "plan" : options.mode || mode === "plan" ? mode : undefined,
+      mode: !nextTask ? "plan" : options.mode || mode === "plan" ? mode : undefined,
       deny,
       project: shared && !options.project ? undefined : logResult.log.project,
       worker: shared && !options.worker ? undefined : logResult.log.worker,
-      task: nextTask ?? "Review the last result and confirm what to do next."
+      task: nextTask ?? reviewTask
     });
-    if (!worker || !project || unavailableWorker) {
+    if (summary) {
+      nextCommand = [
+        "briefops prime --mode plan",
+        shared ? "--export-policy shared-only" : undefined,
+        options.project ? `--project ${project}` : undefined,
+        options.worker ? `--worker ${worker}` : undefined
+      ].filter(Boolean).join(" ");
+    } else if (!worker || !project || unavailableWorker) {
       nextCommand = shared ? "briefops continue --help" : "briefops worker list";
     } else if (missingSkills && project) {
       warnings.push("The worker needs a default skill before it can resume. Inspect continuity locally.");
@@ -322,16 +351,17 @@ export async function continueWork(options: ContinueWorkOptions): Promise<Contin
     if (!project) {
       throw new BriefOpsError("Continue requires --project when the worker has no default project.");
     }
+    const exportPolicy = normalizeExportPolicy(options.exportPolicy);
     const health = await inspectContinuityHealth({
       cwd,
       project,
+      exportPolicy,
       worker
     });
     if (health.readiness === "FAIL") {
       throw new BriefOpsError("Continuity health failed. Run `briefops inspect continuity` for details.");
     }
 
-    const exportPolicy = normalizeExportPolicy(options.exportPolicy);
     const pending = exportPolicy === "shared-only" ? [] : (await listMemoryProposals({
       cwd,
       status: "proposed",

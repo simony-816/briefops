@@ -6,6 +6,7 @@ export const workLogSchema = z.object({
   project: z.string().optional(),
   skill: z.string().optional(),
   worker: z.string().optional(),
+  capture: z.literal("summary").optional(),
   task: z.string().min(1),
   result: z.string().min(1),
   lessons: z.array(z.string()).default([]),

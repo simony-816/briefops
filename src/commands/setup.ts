@@ -34,9 +34,9 @@ export function registerSetupCommand(program: Command): void {
       for (const file of result.created) console.log(`Prepared ${file}`);
       for (const file of result.kept) console.log(`Kept ${file}`);
       for (const warning of result.warnings) console.warn(`Warning: ${warning}`);
-      console.log("BriefOps workspace ready (project local, worker default, skill general).");
+      console.log("BriefOps is ready in this project.");
       if (plan.tool) console.log(toolHints[plan.tool]);
-      console.log('Record a result: briefops finish --task "Your task" --result "What changed"');
+      console.log('Record a result: briefops finish "What changed"');
       console.log("Review locally before sharing: briefops prime --format markdown");
     });
 }

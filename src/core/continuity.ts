@@ -1,4 +1,5 @@
 import { currentWorkLogContinuity, listWorkLogs } from "./log.js";
+import { filterMemoryForExport, type ExportPolicy } from "./exportPolicy.js";
 import { listMemory } from "./memory.js";
 import { memoryCategories, skillFilePath } from "./paths.js";
 import { readProject } from "./project.js";
@@ -29,10 +30,12 @@ export type ContinuityHealth = {
 
 export async function inspectContinuityHealth(options: {
   cwd?: string;
+  exportPolicy?: ExportPolicy;
   project: string;
   worker: string;
 }): Promise<ContinuityHealth> {
   const cwd = options.cwd ?? process.cwd();
+  const policy = options.exportPolicy ?? "local-private";
   let projectOk = true;
   let workerOk = true;
   let workerProfile;
@@ -62,11 +65,11 @@ export async function inspectContinuityHealth(options: {
         project: options.project,
         status: "active"
       });
-      return [category, items.length] as const;
+      return [category, filterMemoryForExport(items, policy).length] as const;
     })
   );
   const memory = Object.fromEntries(memoryEntries);
-  const logs = await listWorkLogs({
+  const logs = policy === "shared-only" ? [] : await listWorkLogs({
     cwd,
     project: options.project,
     worker: options.worker,
@@ -74,13 +77,8 @@ export async function inspectContinuityHealth(options: {
   });
   const { openRisks, nextSteps } = currentWorkLogContinuity(logs);
   const fail = !projectOk || !workerOk || skills.length === 0;
-  const warn = !fail && (
-    missingSkills.length > 0 ||
-    logs.length === 0 ||
-    openRisks.length === 0 ||
-    nextSteps.length === 0 ||
-    (memory.lessons ?? 0) === 0
-  );
+  // A complete task can have no risks, follow-up or reusable lesson.
+  const warn = missingSkills.length > 0 || (policy === "local-private" && logs.length === 0);
   const readiness = fail ? "FAIL" : warn ? "WARN" : "PASS";
   const nextTask = nextSteps[0] ?? "<next task>";
 
