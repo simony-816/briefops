@@ -20,6 +20,7 @@ export function registerInspectCommands(program: Command): void {
       console.log("Exports:");
       console.log(`- AGENTS.md: target ${defaultContextBudgets.exportAgentsMd} tokens`);
       console.log(`- CLAUDE.md: target ${defaultContextBudgets.exportClaudeMd} tokens`);
+      console.log(`- Antigravity rule: target ${defaultContextBudgets.exportAntigravityRule} tokens`);
       console.log(`- Cursor rule: target ${defaultContextBudgets.exportCursorRule} tokens`);
       console.log(`- Cursor rules total: target ${defaultContextBudgets.exportCursorTotal} tokens`);
       console.log("");
