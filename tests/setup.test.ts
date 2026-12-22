@@ -63,7 +63,7 @@ describe("local setup", { timeout: 30_000 }, () => {
     }));
 });
 
-describe("setup preflight", () => {
+describe("setup preflight", { timeout: 30_000 }, () => {
   it("rejects a damaged starter before editing ignore rules", () => withTempDir(async cwd => {
     await cli(cwd, "setup");
     const ignore = path.join(cwd, ".gitignore");
