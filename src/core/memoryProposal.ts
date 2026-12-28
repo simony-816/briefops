@@ -11,21 +11,16 @@ import { requireWorkspace } from "./workspace.js";
 import {
   memoryProposalSchema,
   type MemoryProposal,
-  type MemoryProposalEntry,
-  type MemoryProposalStatus
+  type MemoryProposalEntry
 } from "../schemas/memoryProposal.js";
 import YAML from "yaml";
+import { listMemoryProposals } from "./memoryProposalList.js";
+
+export { listMemoryProposals, type ListMemoryProposalFilters } from "./memoryProposalList.js";
 
 export type ProposeMemoryFromLogOptions = {
   cwd?: string;
   fromLog: string;
-};
-
-export type ListMemoryProposalFilters = {
-  cwd?: string;
-  status?: MemoryProposalStatus | string;
-  project?: string;
-  skill?: string;
 };
 
 export const NO_MEMORY_PROPOSAL_CANDIDATES_PREFIX = "No memory proposal candidates found in log:";
@@ -253,32 +248,6 @@ export async function readLatestProposedMemoryProposal(cwd = process.cwd()): Pro
     throw new BriefOpsError("No proposed memory proposals found.");
   }
   return latest;
-}
-
-export async function listMemoryProposals(
-  filters: ListMemoryProposalFilters = {}
-): Promise<MemoryProposal[]> {
-  const cwd = filters.cwd ?? process.cwd();
-  await requireWorkspace(cwd);
-  const project = filters.project ? normalizeName(filters.project) : undefined;
-  const skill = filters.skill ? normalizeName(filters.skill) : undefined;
-  const files = await listFilesBySuffix(workspacePaths(cwd).memoryProposals, ".memory-proposal.yaml");
-  const proposals = await Promise.all(
-    files.map(async (filePath) => {
-      const parsed = YAML.parse(await readTextFile(filePath));
-      const result = memoryProposalSchema.safeParse(parsed);
-      if (!result.success) {
-        throw new BriefOpsError(`Invalid memory proposal ${filePath}: ${result.error.message}`);
-      }
-      return result.data;
-    })
-  );
-
-  return proposals
-    .filter((proposal) => (filters.status ? proposal.status === filters.status : true))
-    .filter((proposal) => (project ? proposal.project === project : true))
-    .filter((proposal) => (skill ? proposal.skill === skill : true))
-    .sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
 export async function applyMemoryProposal(options: {

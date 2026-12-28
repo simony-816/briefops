@@ -60,6 +60,7 @@ Confirm:
 - Harness exports are routers, not memory dumps.
 - `shared-only` exports omit private memory, local project file details, raw work logs, open risks, local next steps, private worker history, and private metadata counts.
 - A sentence alone creates a private log with no inferred proposals. Add a decision to a summary and verify zero active items until the exact proposal is approved. A detailed `finish --task ... --result ...` applies explicit memory by default. Skill patches still require explicit direction.
+- Run `npm test -- tests/risk-continuity.test.ts`. Check multi-worker inbox totals, fresh briefs after risk closure, and recall of an applied incident with the same text as an earlier risk. Pending and rejected proposals must stay out of selected memory.
 - Confirm ambiguous one-sentence saves fail before logging, and private activity cannot change shared-only readiness. Interrupt a disposable write and check the log and lock before retrying.
 - `finish --importance trivial` and `finish --no-memory-proposal` avoid durable memory proposals.
 - `memory hygiene` and `memory prune --dry-run` do not mutate memory.

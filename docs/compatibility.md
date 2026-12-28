@@ -10,6 +10,8 @@ The optional `capture: summary` log field enables the new one-sentence form. Leg
 
 A scoped log with no outstanding tasks, risks or lessons now counts as usable continuity. Shared-only readiness ignores private activity. A suggested shared follow-up defaults to planning unless the caller supplies a public `--continue-task`.
 
+New briefs use current worker history. Existing saved summaries are unchanged. If you use `briefops worker summary <worker>`, run `briefops worker refresh-summary <worker>` after upgrading to replace an older report. Keep the original logs and memory proposal files so BriefOps can verify applied incidents that match earlier risks.
+
 ## Upgrading from 2.x
 
 **Update automated callers before upgrading.** The host selects the workflow from the current request. In version 3, `briefops harness route --task "Review this PR" --json` returns `status: "needs-intent"` and `route: null`. Use a workflow ID from the matrix.

@@ -22,7 +22,7 @@ export function registerInboxCommand(program: Command): void {
       console.log(`- skill patches: ${summary.pendingSkillPatches}`);
       console.log("");
       console.log("Open Risks:");
-      console.log(`- ${summary.openRisks} unresolved risk item(s) found in recent logs`);
+      console.log(`- ${summary.openRisks} unresolved risk item(s) across matching project and worker histories`);
       if (summary.staleMemory > 0 || summary.deprecatedMemory > 0) {
         console.log("");
         console.log("Memory Maintenance:");

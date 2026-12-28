@@ -155,24 +155,13 @@ export async function listWorkers(filters: ListWorkerFilters = {}): Promise<Work
 export async function summarizeWorker(cwd: string, name: string, limit = 5): Promise<string> {
   const worker = await readWorker(cwd, name);
   const project = worker.project;
-  const directLogs = await listWorkLogs({ cwd, project, worker: worker.name, limit });
-  const skillLogs =
-    directLogs.length > 0 || worker.default_skills.length === 0
-      ? []
-      : (
-          await Promise.all(
-            worker.default_skills.map((skill) => listWorkLogs({ cwd, project, skill, limit }))
-          )
-        ).flat();
-  const logs = [...directLogs, ...skillLogs]
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, limit);
+  const logs = await listWorkLogs({ cwd, project, worker: worker.name, limit });
 
   if (logs.length === 0) {
     return "No work history found for this worker yet.";
   }
 
-  return logs
+  return logsForResume(logs)
     .map((log) => {
       const skill = log.skill ? `/${log.skill}` : "";
       return `${formatRecentWork(log)} [${log.project ?? "global"}${skill}]`;
@@ -205,18 +194,7 @@ export async function refreshWorkerSummaryUnlocked(options: {
   const worker = await readWorker(cwd, options.name);
   const project = options.project ? normalizeName(options.project) : worker.project;
   const limit = options.limit ?? 20;
-  const logs = await listWorkLogs({ cwd, project, worker: worker.name, limit });
-  const skillLogs =
-    logs.length > 0 || worker.default_skills.length === 0
-      ? []
-      : (
-          await Promise.all(
-            worker.default_skills.map((skill) => listWorkLogs({ cwd, project, skill, limit }))
-          )
-        ).flat();
-  const recentLogs = [...logs, ...skillLogs]
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .slice(0, limit);
+  const recentLogs = await listWorkLogs({ cwd, project, worker: worker.name, limit });
   const skillSet = new Set(worker.default_skills);
   const memories = await listMemory({
     cwd,
@@ -395,11 +373,8 @@ export async function formatWorkerForBrief(cwd: string, name: string, project?: 
   if (project && project !== worker.project) {
     return (await generateWorkerIntelligence({ cwd, name, project, budget: worker.max_tokens })).content;
   }
-  const summary = await readWorkerSummary(cwd, name);
-  if (summary) {
-    return truncateToTokenBudget(summary, worker.max_tokens).text;
-  }
-
+  // A saved summary is a point-in-time report and may predate a risk closure.
+  // A new brief reads current history without replacing the saved report.
   const sections = [
     `Name: ${worker.name}`,
     worker.description ? `Description: ${worker.description}` : undefined,

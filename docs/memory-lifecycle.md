@@ -50,3 +50,9 @@ briefops memory proposal-reject <proposal-id>
 Use `--lesson`, `--decision`, `--incident` and `--open-risk` for explicit entries. A result, next step or prefixed note can also suggest an unverified entry. Inferred entries stay pending unless explicitly applied. Use `--memory-review` to review all candidates or `--no-memory-proposal` to record only the work log.
 
 Proposal generation and application are local file-backed operations protected by workspace locks. BriefOps asks for explicit direction before skill patches or sharing private memory outside the local workspace.
+
+## When a risk becomes an incident
+
+An open risk can create a private incident item. The latest log for that worker and project determines whether the risk is still open. An old risk alone does not make a lasting failure pattern.
+
+If you later record the same text with `--incident`, the receipt may show `0 created, 1 skipped`. BriefOps keeps the original memory ID. Once the explicit incident is applied, the matching worker can recall it without reopening the risk. This requires the original log and a verified, applied proposal for the incident in the same project and skill. A pending or rejected proposal cannot restore it.

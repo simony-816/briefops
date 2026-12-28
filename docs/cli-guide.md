@@ -417,7 +417,7 @@ briefops inbox --worker quant-reviewer
 briefops inbox --skill risk-review
 ```
 
-`inbox` is read-only. It does not mutate files.
+`inbox` is read-only. It applies the requested filters, then counts open risks on the newest matching log for each project and worker pair. A newer entry with no risks clears that pair's count. Quiet workers still count after more than 20 newer logs from other workers. Unassigned entries form a separate history per project.
 
 ## Core Concepts
 

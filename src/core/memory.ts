@@ -1,4 +1,6 @@
 import { searchKey, taskMatcher } from "./searchText.js";
+import { listMemoryProposals } from "./memoryProposalList.js";
+import type { WorkLog } from "../schemas/log.js";
 import { listWorkLogs } from "./log.js";
 import { readMemoryOnce } from "./resumeReads.js";
 import { randomBytes } from "node:crypto";
@@ -206,7 +208,7 @@ export async function addMemoryIfMissingUnlocked(options: AddMemoryOptions): Pro
   const category = normalizeMemoryCategory(options.type);
   const project = options.project ? normalizeName(options.project) : undefined;
   const skill = options.skill ? normalizeName(options.skill) : undefined;
-  const contentKey = searchKey(options.content.trim());
+  const contentKey = memoryContentKey(options.content);
   const visibility = normalizeMemoryVisibility(options.visibility);
   const existing = (await readMemoryFile(cwd, category)).items.find(
     (item) =>
@@ -215,7 +217,7 @@ export async function addMemoryIfMissingUnlocked(options: AddMemoryOptions): Pro
       item.type === categoryToItemType[category] &&
       item.visibility === visibility &&
       item.exportable === (options.exportable ?? false) &&
-      searchKey(item.content.trim()) === contentKey
+      memoryContentKey(item.content) === contentKey
   );
 
   if (existing) {
@@ -461,22 +463,72 @@ export function scoreMemoryItem(options: {
   };
 }
 
-// A finish may promote an open risk into a private incident. Hide that copy
-// from future resumes only when the source log proves it came from an old
-// snapshot. Manual, explicitly recorded and untraceable incidents stay intact.
+function memoryContentKey(text: string): string {
+  return searchKey(text.trim());
+}
+
+// Project, type and private visibility are checked before constructing this
+// key. Match the other duplicate fields used by addMemoryIfMissingUnlocked.
+function incidentKey(skill: string | undefined, exportable: boolean, text: string): string {
+  return JSON.stringify([skill, exportable, memoryContentKey(text)]);
+}
+
+// A risk and an incident can both be "explicit" proposals. Match an applied
+// entry to the actual incident field on the same log, never to a draft alone.
+async function approvedIncidentKeys(
+  cwd: string, project: string, worker: string, logs: WorkLog[], candidates: Set<string>
+): Promise<Set<string>> {
+  const approved = new Set<string>();
+  const explicitLogs = new Map(logs.filter(log => log.worker === worker && log.incidents.some(text =>
+    candidates.has(incidentKey(log.skill, false, text)) || candidates.has(incidentKey(log.skill, true, text))
+  )).map(log => [log.id, log]));
+  if (!explicitLogs.size) return approved;
+
+  for (const proposal of await listMemoryProposals({ cwd, project, status: "applied" })) {
+    const log = explicitLogs.get(proposal.from_log);
+    if (!log || proposal.worker !== worker || proposal.skill !== log.skill) continue;
+    const recorded = new Set(log.incidents.map(memoryContentKey));
+    for (const entry of proposal.items) {
+      if (entry.type !== "incident" || entry.origin !== "explicit" || entry.status !== "active" ||
+          entry.visibility !== "private" || entry.confidence !== "verified" ||
+          (entry.source ?? proposal.from_log) !== log.id || !recorded.has(memoryContentKey(entry.content))) continue;
+      approved.add(incidentKey(log.skill, entry.exportable, entry.content));
+    }
+  }
+  return approved;
+}
+
 export async function withoutPastRisks(
   items: MemoryItem[], cwd: string, project?: string, worker?: string
 ): Promise<MemoryItem[]> {
   if (!project || !worker || !items.some(item => item.type === "incident" && item.source.startsWith("log_"))) {
     return items;
   }
-  const logs = await listWorkLogs({ cwd, project, worker, limit: Number.MAX_SAFE_INTEGER });
-  const prior = new Map(logs.slice(1).map(log => [log.id, log]));
+  const scope = normalizeName(project);
+  const owner = normalizeName(worker);
+  // Deduplication is project-wide. The source risk may belong to a different
+  // worker, but only this worker's latest log describes its current risks.
+  const logs = await listWorkLogs({ cwd, project: scope, limit: Number.MAX_SAFE_INTEGER });
+  const current = logs.find(log => log.worker === owner);
+  const riskLogs = new Map(logs.filter(log => log !== current && log.open_risks.length).map(log => [log.id, log]));
+  const hidden = new Map<MemoryItem, string>();
+  for (const item of items) {
+    if (item.type !== "incident" || item.visibility !== "private" || item.project !== scope) continue;
+    const source = riskLogs.get(item.source);
+    if (!source) continue;
+    const content = memoryContentKey(item.content);
+    const same = (text: string) => memoryContentKey(text) === content;
+    if (source.open_risks.some(same) && !source.incidents.some(same)) {
+      hidden.set(item, incidentKey(item.skill, item.exportable, item.content));
+    }
+  }
+  if (!hidden.size) return items;
+  // Duplicate applications keep the first source ID. Recover only the
+  // approved exception, without mutating that ID or re-opening a risk.
+  const approved = await approvedIncidentKeys(cwd, scope, owner, logs, new Set(hidden.values()));
   return items.filter(item => {
-    if (item.type !== "incident" || item.visibility !== "private") return true;
-    const source = prior.get(item.source);
-    if (!source || source.incidents.some(text => text.trim() === item.content)) return true;
-    return !source.open_risks.some(text => text.trim() === item.content);
+    const key = hidden.get(item);
+    return key === undefined || approved.has(key);
   });
 }
 
