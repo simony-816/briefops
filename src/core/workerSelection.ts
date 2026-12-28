@@ -8,6 +8,7 @@ import type { WorkerProfile } from "../schemas/worker.js";
 export async function selectImplicitWorker(cwd: string): Promise<{
   worker?: WorkerProfile;
   activeNames: string[];
+  hasDefaults?: boolean;
 }> {
   const { defaults } = await readBriefOpsConfig(cwd);
   const active = defaults.worker ? undefined : await listWorkers({ cwd, status: "active" });
@@ -20,5 +21,5 @@ export async function selectImplicitWorker(cwd: string): Promise<{
     }
   }
   const candidates = active ?? await listWorkers({ cwd, status: "active" });
-  return { activeNames: candidates.map(profile => profile.name) };
+  return { activeNames: candidates.map(profile => profile.name), hasDefaults: Boolean(defaults.worker || defaults.project) };
 }

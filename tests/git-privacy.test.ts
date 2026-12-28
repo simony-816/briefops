@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFile, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fixBriefOpsGitignore, runPrivacyDoctor } from "../src/core/privacyDoctor.js";
+import { fixBriefOpsGitignore, gitProtection, runPrivacyDoctor } from "../src/core/privacyDoctor.js";
 import { initWorkspace } from "../src/core/workspace.js";
 import { withTempDir } from "./helpers.js";
 
@@ -29,6 +29,25 @@ async function gitCheck(cwd: string) {
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("Git privacy", () => {
+  it.skipIf(process.platform === "win32")("handles Git launcher warnings without overlooking a damaged repository", async () => {
+    await withTempDir(async (dir) => {
+      for (const name of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"]) {
+        vi.stubEnv(name, undefined);
+      }
+      const launcher = path.join(dir, "git");
+      await writeFile(launcher, [
+        "#!/bin/sh",
+        "echo 'xcodebuild: warning: cache unavailable' >&2",
+        "echo 'fatal: not a git repository (or any of the parent directories): .git' >&2",
+        "exit 128"
+      ].join("\n"), { mode: 0o755 });
+      vi.stubEnv("PATH", dir);
+      expect(await gitProtection(dir)).toBe("outside");
+      await mkdir(path.join(dir, ".git"));
+      expect(await gitProtection(dir)).toBe("unknown");
+    });
+  });
+
   it("checks the effective ignore rules, including rules outside .gitignore", async () => {
     await withRepo(async (dir) => {
       await writeFile(path.join(dir, ".gitignore"), "# local rules\n");

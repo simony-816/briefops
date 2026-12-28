@@ -30,7 +30,7 @@ const quickCommands = [
 
 // Only a new workspace may receive starter files. On a repeat, validate the
 // selected profile before touching integrations, config, or work history.
-async function reuseQuickProfile(cwd: string): Promise<boolean> {
+export async function reuseQuickProfile(cwd: string): Promise<boolean> {
   if (!(await pathExists(workspacePaths(cwd).root))) return false;
   const { defaults } = await readBriefOpsConfig(cwd);
   if (defaults.project === "local" && defaults.worker === "default") {

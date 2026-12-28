@@ -40,6 +40,9 @@ describe("Codex plugin package", () => {
     for (const file of files) {
       expect(file.content.trim().length).toBeGreaterThan(40);
     }
+    const record = files.find(file => file.relativePath === "skills/briefops-finish-task/SKILL.md")!.content;
+    expect(record).toContain('briefops finish "<confirmed outcome>"');
+    expect(record).toContain("Never approve your own draft");
     expect(
       files.find((file) => file.relativePath === "skills/briefops-prime-context/SKILL.md")
         ?.content

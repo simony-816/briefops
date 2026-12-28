@@ -170,6 +170,18 @@ describe("finish scope", () => {
     });
   });
 
+  it("keeps the detailed log without promoting unscoped memory across ambiguous profiles", async () => {
+    await withTempDir(async cwd => {
+      await setup(cwd);
+      await createWorker({ cwd, name: "other", project: "orders", skills: ["qa"] });
+      const result = await finishWork({ cwd, ...change, decisions: ["PRIVATE"] });
+      expect((await readWorkLog(cwd, result.logId)).decisions).toEqual(["PRIVATE"]);
+      expect(result.warnings.join(" ")).toContain("Memory skipped");
+      expect(await listMemory({ cwd })).toEqual([]);
+      expect(await listMemoryProposals({ cwd })).toEqual([]);
+    });
+  });
+
   it("does not select an implicit profile whose project is absent", async () => {
     await withTempDir(async cwd => {
       await initWorkspace(cwd);
@@ -177,6 +189,18 @@ describe("finish scope", () => {
       const result = await finishWork({ cwd, ...change });
       expect(result.nextCommand).toBe("briefops worker list");
       expect((await readWorkLog(cwd, result.logId)).worker).toBeUndefined();
+    });
+  });
+
+  it("never promotes a stale profile's decision into global memory", async () => {
+    await withTempDir(async cwd => {
+      await setup(cwd);
+      const config = await readBriefOpsConfig(cwd);
+      await writeBriefOpsConfig(cwd, { ...config, defaults: { worker: "missing", project: "elsewhere" } });
+      const saved = await finishWork({ cwd, ...change, decisions: ["STALE_PROFILE"] });
+      expect(saved.warnings.join(" ")).toContain("Memory skipped");
+      expect(await listMemory({ cwd })).toEqual([]);
+      expect(await listMemoryProposals({ cwd })).toEqual([]);
     });
   });
 

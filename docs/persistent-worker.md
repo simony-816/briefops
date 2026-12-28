@@ -12,4 +12,6 @@ A BriefOps worker is not roleplay. It is a durable bundle of:
 
 Use `briefops worker refresh-summary <worker>` to compile this into `.briefops/workers/summaries/<worker>.summary.md`.
 
-Handoffs and Codex resume prompts prefer this summary when it exists, so fresh threads inherit worker intelligence without dumping every prior log.
+`briefops worker summary <worker>` shows the saved report when available. Refresh it after a change. Without a saved report it shows the worker's recent history.
+
+New briefs use current history even when a saved report exists. A worker with no logs starts with an empty history, including when another worker shares its skills. Only the newest matching record supplies open risks and next steps. Approved project memory can still be selected across workers.

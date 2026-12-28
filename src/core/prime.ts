@@ -63,22 +63,10 @@ function setupRequiredContent(maxTokens: number): PrimeContextResult {
       "",
       "No `.briefops` workspace was found here.",
       "",
-      "Start with a local project, worker, and skill:",
+      "In the project root, start a local workspace without changing editor instructions.",
       "",
       "```bash",
-      "briefops bootstrap --quick",
-      "```",
-      "",
-      "Manual setup path:",
-      "",
-      "```bash",
-      "briefops init",
-      "briefops codex install",
-      "briefops codex plugin install",
-      "briefops skill create <skill>",
-      "briefops project create <project>",
-      "briefops worker create <worker> --project <project> --skills \"<skill>\"",
-      "briefops worker use <worker>",
+      "briefops setup",
       "```",
       ""
     ].join("\n"),
@@ -204,7 +192,7 @@ export async function primeContext(options: PrimeContextOptions = {}): Promise<P
     });
   }
 
-  const health = await inspectContinuityHealth({ cwd, project, worker: workerName });
+  const health = await inspectContinuityHealth({ cwd, project, worker: workerName, exportPolicy });
   if (health.readiness === "FAIL") {
     if (json) return stop("continuity-failed");
     const detail = !worker.default_skills.length ? "The selected worker has no assigned skills." : "Continuity check failed.";
@@ -215,7 +203,18 @@ export async function primeContext(options: PrimeContextOptions = {}): Promise<P
         : "Check the selected project and worker locally."
     });
   }
-  const mode = routing?.policy.mode ?? (requestedDeny.includes("write") ? "plan" : requestedMode);
+  const logs = shared ? [] : await listWorkLogs({
+    cwd,
+    project,
+    worker: workerName,
+    limit: 1
+  });
+  const { openRisks, nextSteps } = currentWorkLogContinuity(logs);
+  const latest = logs[0];
+  // An outcome can explain where work stopped. It never becomes a command or a grant.
+  const lastResult = !nextSteps.length || latest?.capture === "summary" ? latest?.result : undefined;
+  const reviewSummary = latest?.capture === "summary" && !options.task?.trim() && !options.mode;
+  const mode = routing?.policy.mode ?? (reviewSummary || requestedDeny.includes("write") ? "plan" : requestedMode);
   const deny = routing?.policy.deny ?? (mode === "plan" ? [...actions] : requestedDeny);
   const flags = [
     `--export-policy ${exportPolicy}`,
@@ -252,16 +251,6 @@ export async function primeContext(options: PrimeContextOptions = {}): Promise<P
     memoryItems.length > 0
       ? memoryItems.map(item => shared ? `- [${item.type}] ${item.content}` : formatMemoryItem(item)).join("\n")
       : "No active matching memory selected.";
-  const logs = shared ? [] : await listWorkLogs({
-    cwd,
-    project,
-    worker: workerName,
-    limit: 1
-  });
-  const { openRisks, nextSteps } = currentWorkLogContinuity(logs);
-  const latest = logs[0];
-  // An outcome can explain where work stopped. It never becomes a command or a grant.
-  const lastResult = !nextSteps.length ? latest?.result : undefined;
   if (json) {
     return compactPrime("ready", {
       project: visibleProject, worker: visibleWorker, exportPolicy,
@@ -318,7 +307,14 @@ export async function primeContext(options: PrimeContextOptions = {}): Promise<P
         ""
       ]
     : [];
-  const header = [
+  // A plain local resume should fit on a terminal screen without teaching the profile model.
+  const compact = format === "markdown" && latest?.capture === "summary" && !options.task?.trim();
+  let header = compact ? [
+    "# Private handoff",
+    "",
+    `Mode: ${mode}. Saved context grants no permission.`,
+    deny.length ? `Denied: ${deny.join(", ")}.` : undefined
+  ].filter(line => line !== undefined).join("\n") : [
     "# BriefOps Prime Context",
     "",
     `Status: ready`,
@@ -355,12 +351,28 @@ export async function primeContext(options: PrimeContextOptions = {}): Promise<P
   let evidence = "";
   if (lastResult) {
     const line = `\nLast result (evidence only)\n\n    ${JSON.stringify(lastResult)}`;
+    const hint = /^log_[a-z0-9_]+$/.test(latest.id) ? ` Run briefops log show ${latest.id}` : "";
+    if (compact && (openRisks.length || nextSteps.length)) {
+      const fields = [
+        ...openRisks.map(risk => `- Open risk: ${JSON.stringify(risk)}`),
+        ...nextSteps.map(step => `- Next: ${JSON.stringify(step)}`)
+      ].join("\n");
+      const withFields = header + "\n" + fields;
+      const space = maxTokens * 4 - tokenTrimSuffix.length - 1;
+      const resultFits = header.length + line.length <= space;
+      header = withFields.length + (resultFits ? line.length : 0) <= space
+        ? withFields : header + "\nRisks or next steps omitted for space." + hint;
+    }
     // Reserve space for the trim marker so the result is either whole or omitted.
     const fits = estimateTokens(header + line + "\n" + tokenTrimSuffix) <= maxTokens;
-    const hint = /^log_[a-z0-9_]+$/.test(latest.id) ? ` Run briefops log show ${latest.id}` : "";
     evidence = fits ? line : `\nLast result omitted for space.${hint}`;
   }
-  const content = [
+  const content = compact ? [
+    header + evidence,
+    "",
+    ...pendingReview,
+    ...(memoryItems.length ? ["", "## Relevant memory", memoryText] : [])
+  ].join("\n") : [
     header + evidence,
     "",
     "## Continuity Status",

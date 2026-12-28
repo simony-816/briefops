@@ -59,7 +59,9 @@ Confirm:
 - `briefops obs continuity` reports compression, continuity, queues, and memory hygiene counts without dumping private memory.
 - Harness exports are routers, not memory dumps.
 - `shared-only` exports omit private memory, local project file details, raw work logs, open risks, local next steps, private worker history, and private metadata counts.
-- `finish` applies directory-local durable memory by default, while skill patches still require explicit direction.
+- A sentence alone creates a private log with no inferred proposals. Add a decision to a summary and verify zero active items until the exact proposal is approved. A detailed `finish --task ... --result ...` applies explicit memory by default. Skill patches still require explicit direction.
+- Run `npm test -- tests/risk-continuity.test.ts`. Check multi-worker inbox totals, fresh briefs after risk closure, and recall of an applied incident with the same text as an earlier risk. Pending and rejected proposals must stay out of selected memory.
+- Confirm ambiguous one-sentence saves fail before logging, and private activity cannot change shared-only readiness. Interrupt a disposable write and check the log and lock before retrying.
 - `finish --importance trivial` and `finish --no-memory-proposal` avoid durable memory proposals.
 - `memory hygiene` and `memory prune --dry-run` do not mutate memory.
 - Memory items and proposals can carry optional evidence anchors without breaking older memory files.
@@ -72,9 +74,24 @@ Confirm:
 - `.briefops/` is ignored or intentionally curated.
 - `npm pack --dry-run` includes assets/readme, docs, examples, plugins, dist, README, LICENSE, SECURITY, CONTRIBUTING, CODE_OF_CONDUCT, and CHANGELOG.
 
+## Editor verification
+
+Use disposable projects and synthetic data. Run the README example against a clean install of the packed CLI. Check that an empty project receives no editor files and that a fresh process recalls the saved outcome only in local output. Repeat with an explicit next step and verify both fields. Verify shared output includes an exportable test fact.
+
+For each editor, record the app version and whether it discovers the instructions, respects opt-in use, and offers a Markdown fallback when the CLI is unavailable. A generated file alone does not establish that an editor loaded it.
+
+| Editor | Setup option | Manual check |
+| --- | --- | --- |
+| Claude Code | `--tool claude-code` | Verify `CLAUDE.md` in a new session. |
+| Codex | `--tool codex` | Verify `AGENTS.md` without a required plugin. |
+| Cursor | `--tool cursor` | Check that the new rule is optional. |
+| Antigravity IDE | `--tool antigravity` | Confirm rule discovery, explicit @ activation and an unaffected unrelated chat. Check existing `AGENTS.md` and `GEMINI.md` for overlap. |
+
+Request a shared handoff and verify no private test marker appears. Review local output separately, paste an approved excerpt in a second tool and ask it to explain the decision. Record the actual answer and the next action. Limit published claims to tested behavior. Keep Markdown instructions if the editor path is unavailable.
+
 ## Prepare the exact artifact
 
-Run `npm pack` from the verified source tree. Install the resulting tarball in a clean directory. Check the installed CLI and plugin versions, run the smoke test above, then run `npm publish ./briefops-3.0.0.tgz --dry-run` from the artifact directory. Record the SHA-256 digest.
+Run `npm pack` from the verified source tree. Install the resulting tarball in a clean directory. Check the installed CLI and plugin versions, run the smoke test above, then run `npm publish ./briefops-3.1.0.tgz --dry-run` from the artifact directory. Record the SHA-256 digest.
 
 ## Maintainer publication
 

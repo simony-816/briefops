@@ -1,6 +1,7 @@
 export const defaultContextBudgets = {
   exportAgentsMd: 500,
   exportClaudeMd: 700,
+  exportAntigravityRule: 350,
   exportCursorRule: 350,
   exportCursorTotal: 1200,
   prime: 800,

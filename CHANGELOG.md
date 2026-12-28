@@ -1,5 +1,19 @@
 # Changelog
 
+## 3.1.0
+
+### Keep your tools. Keep your context.
+
+- Save a private handoff with `briefops finish "What changed"`. A sentence alone creates no memory drafts. Include `--next-step` to see both the result and the follow-up in a fresh `briefops prime`. Optional memory fields in this form require review.
+- Stop an ambiguous one-sentence save before writing. Keep a detailed log when profile selection fails and avoid promoting its memory across projects. A shared recommendation without a public task now opens in plan mode.
+- Let active CLI writes finish and release their locks on Ctrl+C or SIGTERM. Check the log before retrying. A forced kill or power loss can still leave a lock until expiry.
+- Count open risks in `inbox` from each project's latest entry per worker. A busy worker can no longer hide another worker's unresolved risks.
+- Keep applied incidents available for recall even when the same text was first recorded as a risk. New briefs use current worker history and exclude stale follow-ups and unapproved one-sentence drafts.
+- Start with `briefops setup`. It creates a local profile and keeps your editor configuration intact. Preview changes with `--dry-run`.
+- Choose one optional instruction file with `setup --tool claude-code`, `codex`, `cursor` or `antigravity`. Repeated setup keeps identical files and reports conflicts before writing. Existing custom profiles stay in place.
+- Preview a manual Antigravity IDE rule with `briefops export antigravity-rules --stdout`. The generated instructions request a shared brief. Review private follow-ups locally before pasting them. Check discovery in your editor.
+- Follow a payment retry example in the [README](README.md) or explore the [CLI guide](docs/cli-guide.md). Existing `bootstrap` and `export all` workflows keep their prior behavior. No data migration is required.
+
 ## 3.0.0 - 2026-12-22
 
 ### Upgrade from 2.x

@@ -2,6 +2,7 @@ import { withResumeReads } from "./core/resumeReads.js";
 import { Command } from "commander";
 import { registerApproveCommand } from "./commands/approve.js";
 import { registerBriefCommands } from "./commands/brief.js";
+import { registerSetupCommand } from "./commands/setup.js";
 import { registerBootstrapCommand } from "./commands/bootstrap.js";
 import { registerCodexCommands } from "./commands/codex.js";
 import { registerCompareCommands } from "./commands/compare.js";
@@ -33,6 +34,7 @@ export function buildProgram(): Command {
     .description("Local-first, token-aware brief compiler for AI coding workflows.")
     .version(briefopsVersion);
 
+  registerSetupCommand(program);
   registerBootstrapCommand(program);
   registerInitCommand(program);
   registerDoctorCommand(program);

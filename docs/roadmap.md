@@ -1,47 +1,31 @@
 # Roadmap
 
-## 1.0 Complete
+## 3.1 setup and handoffs
 
-- local harness router exports for Codex, Claude Code, Cursor, and similar local tools
-- context savings inspection and comparison
-- read-only memory hygiene and prune planning
-- shared-only export privacy hardening
-- file format, compatibility, and privacy model documentation
+**Keep your tools. Keep your context.** Developers working in a single editor can use the [three-command workflow](../README.md#start-here) without installing an agent runtime.
 
-## 2.1.x Complete
+- `briefops setup` prepares the starter profile. No editor or plugin is required.
+- `setup --tool` adds a single project instruction file for Claude Code, Codex, Cursor or Antigravity IDE. Preview changes with `--dry-run`.
+- `export antigravity-rules` prepares a manual IDE rule independently. The CLI path uses reviewed Markdown.
+- [Editor verification](release-checklist.md#editor-verification) covers manual discovery and activation separately from automated file generation and CLI checks.
 
-- strict local release-readiness checks that aggregate stability, security, privacy, and memory hygiene
-- evidence-backed memory references for decisions, lessons, incidents, and risks
-- continuity observability reports for context compression, queues, and hygiene signals
-- Codex-first Master Harness routing for task workflow depth
-- npm package refresh for the 2.1.x public release line
-
-## 3.0
-
-- explicit workflow selection and restrictions across handoffs
-- quick setup and automatic project and worker selection
-- local recovery of the last result when a next step is missing
-- compact JSON with an optional strict byte limit
-
-## Near Term
-
-- persistent `.briefops/harness/` route, goal, finding, and verification ledgers
-- stronger Spec-Kit detection and route-aware handoff
-- richer eval fixtures for context savings and continuity quality
+See the [original implementation plan in Korean](superpowers/plans/2026-12-22-briefops-3-1-onboarding.md) for scope and trade-offs. Existing workspaces retain schema `1.0.0` and the original `bootstrap` and `export all` behavior.
 
 ## Later
 
-- richer eval fixtures for token savings
-- curated shared-memory export bundles
-- signed release artifacts
+- Measure the time and accuracy of resuming work against handwritten Markdown and each tool's built-in features. Publish the test conditions with the results.
+- Improve isolation between workers that share a skill and check how often older risks resurface.
+- Evaluate additional ways to resume across tools, richer continuity tests, shared memory bundles and signed artifacts.
+- Explore persistent workflow records and Spec Kit detection after the single-tool setup is reliable.
 
-## Out Of Scope
+## Shipped
 
-- agent runtime
-- LLM API calls
-- vector database
-- cloud sync
-- web dashboard
-- hosted server
-- required marketplace
-- automatic approval of inferred memory suggestions or skill patches
+- **3.0.0** added quick setup, explicit workflow selection, restrictions across handoffs, recovery of the last local result and compact JSON with an optional byte ceiling.
+- **2.1.x** added evidence references, continuity reports, local release checks and workflow routing.
+- **1.0** introduced local instructions, memory hygiene, context comparison, privacy controls and file format documentation.
+
+See the [changelog](../CHANGELOG.md) for release details.
+
+## Out of scope
+
+BriefOps remains a local CLI. The roadmap excludes agent execution, hosted services, cloud sync, LLM API calls, vector databases, a web dashboard, required marketplaces and automatic approval of inferred suggestions or skill patches.

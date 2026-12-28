@@ -7,6 +7,8 @@ import {
 } from "../core/exportTargets.js";
 import { normalizeExportPolicy } from "../core/exportPolicy.js";
 import { BriefOpsError } from "../core/errors.js";
+import { applyFiles, planFiles } from "../core/setupFiles.js";
+import { renderAntigravityRule } from "../core/setupInstructions.js";
 import { pathExists, writeTextFile } from "../core/storage.js";
 
 type ExportCommandOptions = {
@@ -102,6 +104,23 @@ export function registerExportCommands(program: Command): void {
   const exportCommand = program
     .command("export")
     .description("Generate local AI harness router files without dumping BriefOps memory.");
+
+  exportCommand.command("antigravity-rules")
+    .description("Write a manual Antigravity IDE rule in .agents/rules/briefops.md.")
+    .option("--stdout", "Print only the rule without writing files.")
+    .option("--dry-run", "Preview the destination without writing files.")
+    .action(async (options: { stdout?: boolean; dryRun?: boolean }) => {
+      if (options.stdout && options.dryRun) throw new BriefOpsError("Choose --stdout or --dry-run.");
+      const rule = renderAntigravityRule();
+      if (options.stdout) {
+        process.stdout.write(rule.content);
+        return;
+      }
+      const cwd = process.cwd();
+      const files = await planFiles(cwd, [rule]);
+      if (!options.dryRun) await applyFiles(cwd, files);
+      console.log(`${options.dryRun ? "Preview: " : ""}${files[0].action} ${rule.relativePath}`);
+    });
 
   addCommonOptions(exportCommand.command("agents-md").description("Generate AGENTS.md."))
     .action(async (options: ExportCommandOptions) => runExport("agents-md", options));

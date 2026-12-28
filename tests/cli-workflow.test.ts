@@ -82,7 +82,7 @@ describe("CLI persistent worker workflow", { timeout: CLI_TEST_TIMEOUT_MS }, () 
 
       expect(finished.stdout).toContain("Added work log:");
       expect(finished.stdout).toContain("Warnings:");
-      expect(finished.stdout).toContain("- No durable memory proposal candidates found.");
+      expect(finished.stdout).not.toContain("No durable memory proposal candidates found.");
       expect(finished.stdout).toContain(
         "- Worker reviewer does not exist yet. Run: briefops worker create reviewer"
       );

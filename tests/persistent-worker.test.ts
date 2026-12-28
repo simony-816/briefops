@@ -348,7 +348,7 @@ describe("persistent worker continuity", () => {
     });
   });
 
-  it("finishWork records a log and warns when no memory proposal candidates exist", async () => {
+  it("finishWork warns about the missing worker but treats a log-only save as normal", async () => {
     await withTempDir(async (dir) => {
       await initWorkspace(dir);
 
@@ -363,7 +363,7 @@ describe("persistent worker continuity", () => {
       expect(finished.logPath).toContain(".briefops/logs");
       expect(finished.memoryProposalId).toBeUndefined();
       expect(finished.memoryProposalPath).toBeUndefined();
-      expect(finished.warnings).toContain("No durable memory proposal candidates found.");
+      expect(finished.warnings).not.toContain("No durable memory proposal candidates found.");
       expect(finished.warnings).toContain(
         "Worker reviewer does not exist yet. Run: briefops worker create reviewer"
       );

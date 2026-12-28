@@ -43,10 +43,8 @@ describe("prime context", () => {
       });
 
       expect(result.status).toBe("setup-required");
-      expect(result.content).toContain("briefops bootstrap");
-      expect(result.content).toContain("briefops init");
-      expect(result.content).toContain("briefops codex plugin install");
-      expect(result.content).toContain("briefops worker use <worker>");
+      expect(result.content).toContain("briefops setup");
+      expect(result.content).not.toMatch(/plugin install|worker use|bootstrap/);
       expect(result.tokens).toBeLessThanOrEqual(300);
     });
   });

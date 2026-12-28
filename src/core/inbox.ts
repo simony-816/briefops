@@ -1,4 +1,4 @@
-import { currentWorkLogContinuity, listWorkLogs } from "./log.js";
+import { listWorkLogs } from "./log.js";
 import { listMemory } from "./memory.js";
 import { listMemoryProposals } from "./memoryProposal.js";
 import { listSkillPatches } from "./patch.js";
@@ -49,9 +49,17 @@ export async function getInboxSummary(options: InboxOptions = {}): Promise<Inbox
     project: effectiveProject,
     skill,
     worker: workerName,
-    limit: 20
+    limit: effectiveProject && workerName ? 1 : Number.MAX_SAFE_INTEGER
   });
-  const currentContinuity = currentWorkLogContinuity(logs);
+  // Filters apply first. Even an empty snapshot closes older risks in its own scope.
+  const seen = new Set<string>();
+  let openRisks = 0;
+  for (const log of logs) {
+    const scope = JSON.stringify([log.project, log.worker]);
+    if (seen.has(scope)) continue;
+    seen.add(scope);
+    openRisks += log.open_risks.length;
+  }
   const memory = await listMemory({
     cwd,
     project: effectiveProject,
@@ -67,7 +75,7 @@ export async function getInboxSummary(options: InboxOptions = {}): Promise<Inbox
   return {
     pendingMemoryProposals: memoryProposals.length,
     pendingSkillPatches: skillPatches.length,
-    openRisks: currentContinuity.openRisks.length,
+    openRisks,
     staleMemory,
     deprecatedMemory,
     recommendedCommands: [
